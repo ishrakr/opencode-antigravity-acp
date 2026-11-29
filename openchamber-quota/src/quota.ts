@@ -18,8 +18,8 @@ const DAY = 24 * 3_600
 const WEEK = 7 * DAY
 /** Inside OpenChamber's 20 s deadline for one service request. */
 const AGY_TIMEOUT_MS = 15_000
-/** Each run takes about 240 MB, so at most this many accounts are read at once. */
-const PARALLEL_READS = 3
+/** Each run takes about 240 MB inside OpenChamber's memory limit, so accounts are read one at a time. */
+const PARALLEL_READS = 1
 const ERROR_MAX = 2_000
 
 interface AgyBucket {
