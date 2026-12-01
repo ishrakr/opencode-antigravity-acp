@@ -3,7 +3,12 @@ import http from "node:http";
 
 // src/quota.ts
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import os3 from "node:os";
+import path3 from "node:path";
+
+// ../src/acp-client.ts
+import fs2 from "node:fs";
 import os2 from "node:os";
 import path2 from "node:path";
 
@@ -69,7 +74,7 @@ function readAccounts(env = process.env) {
 function accountAgyArgs(home) {
   return ["--gemini_dir", home, "--app_data_dir", ACCOUNT_APP_DATA_DIR];
 }
-var FOREIGN_CREDENTIAL_KEYS = [
+var AMBIENT_CREDENTIAL_ENV_KEYS = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "GOOGLE_APPLICATION_CREDENTIALS",
@@ -80,16 +85,21 @@ var FOREIGN_CREDENTIAL_KEYS = [
   "GCLOUD_PROJECT",
   "CLOUDSDK_CORE_PROJECT"
 ];
-function accountAgyEnv(home, base = process.env) {
+function withoutAmbientCredentials(base, keep = [], platform = process.platform) {
+  const doomed = new Set(AMBIENT_CREDENTIAL_ENV_KEYS.filter((k) => !keep.includes(k)));
   const env = {};
-  const doomed = new Set(FOREIGN_CREDENTIAL_KEYS);
   for (const [key, value] of Object.entries(base)) {
-    if (!doomed.has(process.platform === "win32" ? key.toUpperCase() : key))
-      env[key] = value;
+    const name = platform === "win32" ? key.toUpperCase() : key;
+    if (doomed.has(name) || name.startsWith("ANTIGRAVITY_ACP_") || name.startsWith("OPENCHAMBER_SERVICE_"))
+      continue;
+    env[key] = value;
   }
+  return env;
+}
+function accountAgyEnv(home, base = process.env) {
+  const env = withoutAmbientCredentials(base);
   env.GEMINI_HOME = home;
-  env.AGY_ACP_FORCE_FILE_STORAGE = "1";
-  env.SSH_CONNECTION = base.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0";
+  env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = "1";
   return env;
 }
 function isLoginFile(name) {
@@ -118,31 +128,58 @@ function hasSavedLogin(home) {
   return savedLoginFiles(home).length > 0;
 }
 
+// ../src/acp-client.ts
+function isExecutableFile(filePath) {
+  try {
+    const stat = fs2.statSync(filePath);
+    if (!stat.isFile())
+      return false;
+    fs2.accessSync(filePath, process.platform === "win32" ? fs2.constants.F_OK : fs2.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function resolveAgyBinary(env = process.env) {
+  const override = env.AGY_BIN?.trim();
+  if (override)
+    return override;
+  const candidates = process.platform === "win32" ? ["agy.exe", "agy.cmd", "agy"] : ["agy"];
+  const pathDirs = (env.PATH ?? "").split(path2.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    for (const name of candidates) {
+      const candidate = path2.join(dir, name);
+      if (isExecutableFile(candidate))
+        return candidate;
+    }
+  }
+  const home = env.HOME || env.USERPROFILE || os2.homedir();
+  const fallbackPaths = process.platform === "win32" ? [
+    ...env.LOCALAPPDATA ? [path2.join(env.LOCALAPPDATA, "Programs", "Antigravity", "bin", "agy.exe")] : [],
+    ...home ? [path2.join(home, ".local", "bin", "agy.exe")] : []
+  ] : [
+    ...home ? [path2.join(home, ".local", "bin", "agy"), path2.join(home, "bin", "agy")] : [],
+    "/opt/homebrew/bin/agy",
+    "/usr/local/bin/agy",
+    "/opt/Antigravity/bin/agy",
+    "/usr/bin/agy"
+  ];
+  for (const candidate of fallbackPaths) {
+    if (isExecutableFile(candidate))
+      return candidate;
+  }
+  return "agy";
+}
+var MAX_STDOUT_BUFFER_BYTES = 16 * 1024 * 1024;
+
 // src/quota.ts
 var FIVE_HOURS = 5 * 3600;
 var DAY = 24 * 3600;
 var WEEK = 7 * DAY;
 var AGY_TIMEOUT_MS = 15000;
-var PARALLEL_READS = 3;
 var ERROR_MAX = 2000;
-function resolveAgyBinary(env = process.env) {
-  const override = env.AGY_BIN?.trim();
-  if (override)
-    return override;
-  const home = env.HOME || os2.homedir();
-  const candidates = [
-    ...(env.PATH ?? "").split(path2.delimiter).filter(Boolean).map((dir) => path2.join(dir, "agy")),
-    path2.join(home, ".local", "bin", "agy"),
-    "/opt/homebrew/bin/agy",
-    "/usr/local/bin/agy"
-  ];
-  return candidates.find((c) => existsSync(c)) ?? "agy";
-}
 function agyEnv() {
-  const env = { ...process.env };
-  for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"])
-    delete env[key];
-  return env;
+  return withoutAmbientCredentials(process.env);
 }
 function windowSeconds(bucket) {
   const w = `${bucket.window ?? ""} ${bucket.id ?? ""}`.toLowerCase();
@@ -231,27 +268,19 @@ function runAgyQuota(binary = resolveAgyBinary(), cwd = defaultCwd(), home) {
   });
 }
 async function readAllQuotas(binary = resolveAgyBinary(), cwd = defaultCwd(), env = process.env) {
-  const jobs = [
-    ...mainAccountEnabled(env) ? [async () => ({ id: MAIN_ACCOUNT_ID, name: "Main", data: await runAgyQuota(binary, cwd) })] : [],
-    ...readAccounts(env).map((account) => async () => {
-      const home = accountHome(account.id, env);
-      const data = hasSavedLogin(home) ? await runAgyQuota(binary, cwd, home) : failure(`Not signed in. Run: agy-accounts login "${account.name}"`);
-      return { id: account.id, name: account.name, data };
-    })
-  ];
-  const results = new Array(jobs.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      results[i] = await jobs[i]();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL_READS, jobs.length) }, worker));
-  return { accounts: results };
+  const accounts = [];
+  if (mainAccountEnabled(env)) {
+    accounts.push({ id: MAIN_ACCOUNT_ID, name: "Main", data: await runAgyQuota(binary, cwd) });
+  }
+  for (const account of readAccounts(env)) {
+    const home = accountHome(account.id, env);
+    const data = hasSavedLogin(home) ? await runAgyQuota(binary, cwd, home) : failure(`Not signed in. Run: agy-accounts login "${account.name}"`);
+    accounts.push({ id: account.id, name: account.name, data });
+  }
+  return { accounts };
 }
 function defaultCwd() {
-  const dir = process.env.OPENCHAMBER_SERVICE_DATA_DIR || path2.join(os2.tmpdir(), "antigravity-quota");
+  const dir = process.env.OPENCHAMBER_SERVICE_DATA_DIR || path3.join(os3.tmpdir(), "antigravity-quota");
   try {
     mkdirSync(dir, { recursive: true });
   } catch {}

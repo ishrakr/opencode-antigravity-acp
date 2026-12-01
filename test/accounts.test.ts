@@ -143,8 +143,7 @@ describe("account registry", () => {
     expect(env).toEqual({
       PATH: "/bin",
       GEMINI_HOME: "/acct",
-      AGY_ACP_FORCE_FILE_STORAGE: "1",
-      SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
     })
   })
 })
@@ -155,7 +154,7 @@ describe("account bridges", () => {
     try {
       const out = path.join(dir, "out.txt")
       const fake = path.join(dir, "agy")
-      fs.writeFileSync(fake, `#!/bin/sh\necho "$* | $GEMINI_HOME | $AGY_ACP_FORCE_FILE_STORAGE" > ${out}\nsleep 5\n`)
+      fs.writeFileSync(fake, `#!/bin/sh\necho "$* | $GEMINI_HOME | $AGY_CLI_FORCE_FILE_TOKEN_STORAGE" > ${out}\nsleep 5\n`)
       fs.chmodSync(fake, 0o755)
       const proc = new AcpProcess({ cwd: dir, binaryPath: fake, accountHome: "/acct/work" })
       const deadline = Date.now() + 5000

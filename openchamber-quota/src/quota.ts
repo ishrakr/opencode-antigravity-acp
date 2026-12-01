@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process"
-import { existsSync, mkdirSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { QuotaProviderUsageData, QuotaProviderWindow } from "@openchamber/sdk"
+// `~/.local/bin` and Homebrew are often missing from a service's PATH; this checks them too.
+import { resolveAgyBinary } from "../../src/acp-client.ts"
 import {
   MAIN_ACCOUNT_ID,
   accountAgyArgs,
@@ -11,6 +13,7 @@ import {
   hasSavedLogin,
   mainAccountEnabled,
   readAccounts,
+  withoutAmbientCredentials,
 } from "../../src/accounts.ts"
 
 const FIVE_HOURS = 5 * 3_600
@@ -18,8 +21,6 @@ const DAY = 24 * 3_600
 const WEEK = 7 * DAY
 /** Inside OpenChamber's 20 s deadline for one service request. */
 const AGY_TIMEOUT_MS = 15_000
-/** Each run takes about 240 MB, so at most this many accounts are read at once. */
-const PARALLEL_READS = 3
 const ERROR_MAX = 2_000
 
 interface AgyBucket {
@@ -42,25 +43,9 @@ export interface AgyQuotaOutput {
   readonly command?: { readonly name?: string; readonly data?: { readonly groups?: readonly AgyGroup[] } }
 }
 
-/** `~/.local/bin` and Homebrew are often missing from a service's PATH. */
-export function resolveAgyBinary(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.AGY_BIN?.trim()
-  if (override) return override
-  const home = env.HOME || os.homedir()
-  const candidates = [
-    ...(env.PATH ?? "").split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "agy")),
-    path.join(home, ".local", "bin", "agy"),
-    "/opt/homebrew/bin/agy",
-    "/usr/local/bin/agy",
-  ]
-  return candidates.find((c) => existsSync(c)) ?? "agy"
-}
-
 /** agy reads the same login as the plugin; API keys would switch it to another account. */
 function agyEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
-  for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]) delete env[key]
-  return env
+  return withoutAmbientCredentials(process.env)
 }
 
 function windowSeconds(bucket: AgyBucket): number | null {
@@ -186,28 +171,19 @@ export async function readAllQuotas(
   cwd = defaultCwd(),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<AccountsQuota> {
-  const jobs: Array<() => Promise<AccountQuota>> = [
-    ...(mainAccountEnabled(env)
-      ? [async () => ({ id: MAIN_ACCOUNT_ID, name: "Main", data: await runAgyQuota(binary, cwd) })]
-      : []),
-    ...readAccounts(env).map((account) => async (): Promise<AccountQuota> => {
-      const home = accountHome(account.id, env)
-      const data = hasSavedLogin(home)
-        ? await runAgyQuota(binary, cwd, home)
-        : failure(`Not signed in. Run: agy-accounts login "${account.name}"`)
-      return { id: account.id, name: account.name, data }
-    }),
-  ]
-  const results: AccountQuota[] = new Array(jobs.length)
-  let next = 0
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++
-      results[i] = await jobs[i]()
-    }
+  // One agy at a time: each run takes about 240 MB inside OpenChamber's memory limit.
+  const accounts: AccountQuota[] = []
+  if (mainAccountEnabled(env)) {
+    accounts.push({ id: MAIN_ACCOUNT_ID, name: "Main", data: await runAgyQuota(binary, cwd) })
   }
-  await Promise.all(Array.from({ length: Math.min(PARALLEL_READS, jobs.length) }, worker))
-  return { accounts: results }
+  for (const account of readAccounts(env)) {
+    const home = accountHome(account.id, env)
+    const data = hasSavedLogin(home)
+      ? await runAgyQuota(binary, cwd, home)
+      : failure(`Not signed in. Run: agy-accounts login "${account.name}"`)
+    accounts.push({ id: account.id, name: account.name, data })
+  }
+  return { accounts }
 }
 
 /** agy treats its working folder as a workspace; keep it out of real projects. */

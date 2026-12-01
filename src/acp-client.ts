@@ -3,7 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
-import { accountAgyArgs, accountAgyEnv } from "./accounts.js"
+import { accountAgyArgs, accountAgyEnv, withoutAmbientCredentials } from "./accounts.js"
 
 export class AgyNotFoundError extends Error {
   constructor(binary: string) {
@@ -426,8 +426,6 @@ interface PendingRpc {
   readonly resolve: (value: any) => void
   readonly reject: (reason?: any) => void
   readonly timer?: ReturnType<typeof setTimeout>
-  readonly signal?: AbortSignal
-  readonly onAbort?: () => void
 }
 
 const MAX_STDOUT_BUFFER_BYTES = 16 * 1024 * 1024
@@ -528,16 +526,6 @@ export function authMethodLabel(method: AcpAuthMethodId): string {
   }
 }
 
-/** Ambient credentials `agy` would otherwise pick up on its own. */
-const AMBIENT_CREDENTIAL_ENV_KEYS = [
-  "GEMINI_API_KEY",
-  "GOOGLE_API_KEY",
-  "GOOGLE_CLOUD_PROJECT",
-  "GOOGLE_CLOUD_LOCATION",
-  "GOOGLE_GENAI_USE_VERTEXAI",
-  "GOOGLE_APPLICATION_CREDENTIALS",
-] as const
-
 /**
  * Builds the child-process env for spawning `agy acp`: ambient Gemini and
  * Google credential variables are removed, then only the selected method's
@@ -550,17 +538,8 @@ export function buildAgySpawnEnv(
   source: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...source }
   const keepAdc = auth.method === "agent-platform" && !auth.apiKey
-  const doomed = new Set<string>(
-    AMBIENT_CREDENTIAL_ENV_KEYS.filter((k) => !(keepAdc && k === "GOOGLE_APPLICATION_CREDENTIALS")),
-  )
-  for (const key of Object.keys(env)) {
-    if (doomed.has(platform === "win32" ? key.toUpperCase() : key)) delete env[key]
-  }
-  for (const key of Object.keys(env)) {
-    if (key.startsWith("ANTIGRAVITY_ACP_")) delete env[key]
-  }
+  const env = withoutAmbientCredentials(source, keepAdc ? ["GOOGLE_APPLICATION_CREDENTIALS"] : [], platform)
   if (auth.method === "gemini-api-key" && auth.apiKey) {
     env.GEMINI_API_KEY = auth.apiKey
   }
@@ -733,11 +712,6 @@ export class AcpProcess {
   private failAllPending(err: Error): void {
     for (const [id, entry] of this.pending) {
       if (entry.timer) clearTimeout(entry.timer)
-      if (entry.signal && entry.onAbort) {
-        try {
-          entry.signal.removeEventListener("abort", entry.onAbort)
-        } catch {}
-      }
       this.pending.delete(id)
       entry.reject(err)
     }
@@ -758,11 +732,6 @@ export class AcpProcess {
         return
       }
       if (entry.timer) clearTimeout(entry.timer)
-      if (entry.signal && entry.onAbort) {
-        try {
-          entry.signal.removeEventListener("abort", entry.onAbort)
-        } catch {}
-      }
       this.pending.delete(Number(msg.id))
       if (msg.error) {
         const err = new Error(
@@ -770,8 +739,6 @@ export class AcpProcess {
             ? `${msg.error.message}${msg.error.code !== undefined ? ` (ACP code ${msg.error.code})` : ""}`
             : JSON.stringify(msg.error),
         )
-        ;(err as any).acpCode = msg.error.code
-        ;(err as any).acpData = msg.error.data
         entry.reject(err)
       } else {
         entry.resolve(msg.result)
@@ -862,60 +829,24 @@ export class AcpProcess {
     }
   }
 
-  request<T = any>(method: string, params: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T> {
+  /** A request to agy; `timeoutMs` 0 waits for as long as agy takes (a prompt turn). */
+  private request<T = any>(method: string, params: unknown, timeoutMs: number): Promise<T> {
     if (this.closed) {
       return Promise.reject(new Error(`Cannot call ${method}: agy acp process is closed`))
     }
-    if (signal?.aborted) {
-      return Promise.reject(
-        (signal.reason as Error | undefined) ?? new Error(`ACP request ${method} aborted`),
-      )
-    }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const onAbort = () => {
-        if (this.pending.has(id)) {
-          if (timer) clearTimeout(timer)
-          this.pending.delete(id)
-          try {
-            signal?.removeEventListener("abort", onAbort)
-          } catch {}
-          reject(
-            (signal?.reason as Error | undefined) ??
-              new Error(`ACP request ${method} aborted`),
-          )
-        }
-      }
-      const cleanup = () => {
-        if (timer) clearTimeout(timer)
-        if (signal && onAbort) {
-          try {
-            signal.removeEventListener("abort", onAbort)
-          } catch {}
-        }
-      }
-      timer =
-        timeoutMs && timeoutMs > 0
+      const timer =
+        timeoutMs > 0
           ? setTimeout(() => {
               this.pending.delete(id)
-              try {
-                signal?.removeEventListener("abort", onAbort)
-              } catch {}
-              const err = new Error(`ACP request ${method} timed out after ${timeoutMs}ms`)
-              ;(err as any).acpTimeout = true
-              reject(err)
+              reject(new Error(`ACP request ${method} timed out after ${timeoutMs}ms`))
             }, timeoutMs)
           : undefined
-      this.pending.set(id, { resolve, reject, timer, signal, onAbort })
-      if (signal) {
-        try {
-          signal.addEventListener("abort", onAbort, { once: true })
-        } catch {}
-      }
+      this.pending.set(id, { resolve, reject, timer })
       const ok = this.write({ jsonrpc: "2.0", id, method, params })
       if (!ok) {
-        cleanup()
+        if (timer) clearTimeout(timer)
         this.pending.delete(id)
         if (this.proc.pid === undefined) {
           reject(new AgyNotFoundError(this.binary))
@@ -926,7 +857,7 @@ export class AcpProcess {
     })
   }
 
-  notify(method: string, params: unknown): void {
+  private notify(method: string, params: unknown): void {
     this.write({ jsonrpc: "2.0", method, params })
   }
 
@@ -938,7 +869,7 @@ export class AcpProcess {
         // Form elicitation makes agy send `ask_question` as `elicitation/create`,
         // which supports multiple questions, multi-select and typed answers.
         clientCapabilities: { elicitation: { form: {} } },
-        clientInfo: { name: "acp-bridge", version: "0.6.0" },
+        clientInfo: { name: "acp-bridge", version: "0.6.1" },
       },
       15_000,
     )
@@ -987,12 +918,9 @@ export class AcpProcess {
     }
   }
 
-  prompt(
-    sessionId: string,
-    prompt: readonly AcpContentBlock[],
-    options?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
-  ): Promise<AcpPromptResult> {
-    return this.request("session/prompt", { sessionId, prompt }, options?.timeoutMs ?? 0, options?.signal)
+  /** A turn runs until agy finishes it; Stop cancels it with `session/cancel`. */
+  prompt(sessionId: string, prompt: readonly AcpContentBlock[]): Promise<AcpPromptResult> {
+    return this.request("session/prompt", { sessionId, prompt }, 0)
   }
 
   notifyCancel(sessionId: string): void {

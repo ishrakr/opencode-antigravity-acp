@@ -99,7 +99,6 @@ describe("refill times", () => {
 })
 
 describe("several accounts", () => {
-  const now = Date.parse("2026-11-23T20:00:00Z")
   const quota: AccountsQuota = {
     accounts: [
       { id: "main", name: "Main", data: usage },

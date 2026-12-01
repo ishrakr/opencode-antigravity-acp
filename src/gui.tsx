@@ -312,7 +312,7 @@ export default Plugin.define({
       const providerID = providerOf.get(sessionID)
       return providerID && providerID !== MAIN_PROVIDER_ID ? { providerID } : {}
     }
-    /** Shows another account's state after the session's model moves to it. */
+    /** Shows the selected account's state after the session's selected provider changes. */
     const trackProvider = (sessionID: string, providerID: string) => {
       const previous = providerOf.get(sessionID)
       if (previous === providerID) return
@@ -343,14 +343,9 @@ export default Plugin.define({
       signal: ctx.signal,
     })
 
-    const updateSessionState = (sessionID: string, next: AcpSessionState, gen?: number) => {
-      if (gen !== undefined) {
-        const applied = appliedGen.get(sessionID) ?? 0
-        if (gen < applied) return
-        appliedGen.set(sessionID, gen)
-      } else {
-        appliedGen.set(sessionID, requestGen.get(sessionID) ?? 0)
-      }
+    const updateSessionState = (sessionID: string, next: AcpSessionState, gen: number) => {
+      if (gen < (appliedGen.get(sessionID) ?? 0)) return
+      appliedGen.set(sessionID, gen)
       const [readState, setState] = getSessionSignal(sessionID)
       const prev = untrack(readState)
       loaded.add(sessionID)
@@ -587,7 +582,7 @@ export default Plugin.define({
           void fetchState(sid, dir, true)
           ctx.toast.show({
             title: "Antigravity models refreshed",
-            description: `${res.modelCount} models available`,
+            description: `${res.modelCount} models for this account`,
             variant: "success",
           })
         } catch (err) {
@@ -676,7 +671,7 @@ export default Plugin.define({
               class="agy-action-btn"
               onClick={() => void handleReloadModels()}
             >
-              {`Models (${state()?.modelCount ?? 9})`}
+              {state() ? `Models (${state()!.modelCount})` : "Refresh models"}
             </ctx.ui.Button>
           </div>
         </div>
@@ -779,7 +774,7 @@ export default Plugin.define({
           if (target) void fetchState(target.sessionID, target.directory, true)
           ctx.toast.show({
             title: "Antigravity models refreshed",
-            description: `${res.modelCount} models available`,
+            description: `${res.modelCount} models for this account`,
             variant: "success",
           })
         },

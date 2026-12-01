@@ -40,7 +40,8 @@ Pull requests **must** preserve these core invariants:
 - **Selected sign-in only:** Use exactly the sign-in method the user configured. Never fall back to another method or read ambient `GEMINI_API_KEY` / `GOOGLE_*` credentials.
 - **Interactive turns only:** Don't send OpenCode's auxiliary requests (compaction, generate, title) to `agy`, and don't add automation that prompts `agy` without the user.
 - **Fail-fast on upstream errors:** Do not add automatic retry loops on `429` / quota / permission errors, and never emit retryable stream errors on plugin unload.
-- **Zero overhead for non-ACP models:** Do not eagerly spawn `agy acp` or attach global SSE event streams when other OpenCode providers are in use.
+- **Zero overhead for non-ACP models:** Do not spawn `agy acp` or attach global SSE event streams for sessions on other OpenCode providers. The one exception is reading each signed-in account's model list at startup when its cached list is older than six hours.
+- **Follow Google's Antigravity Terms (section 6):** Run the unmodified `agy` through its supported interfaces only. Never read, copy or send its credentials, never bypass or patch its runtime or use it as a model backend for another agent loop, and never share or pool entitlements.
 - **Keep `dist/gui-experimental.cjs` updated:** OpenCode loads the prebuilt CommonJS GUI bundle directly.
 
 ## Submitting Changes

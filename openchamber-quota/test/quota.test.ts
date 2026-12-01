@@ -103,7 +103,7 @@ describe("every account", () => {
       // Logs each run's account flags and environment, and answers the recorded quota.
       writeFileSync(
         fake,
-        `#!/bin/sh\necho "$* | home=\${GEMINI_HOME:-none} file=\${AGY_ACP_FORCE_FILE_STORAGE:-none}" >> ${log}\ncat <<'EOF'\n${JSON.stringify(recorded)}\nEOF\n`,
+        `#!/bin/sh\necho "$* | home=\${GEMINI_HOME:-none} file=\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-none}" >> ${log}\ncat <<'EOF'\n${JSON.stringify(recorded)}\nEOF\n`,
       )
       chmodSync(fake, 0o755)
       const result = await readAllQuotas(fake, dir, env)

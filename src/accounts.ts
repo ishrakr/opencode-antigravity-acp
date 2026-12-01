@@ -138,8 +138,8 @@ export function accountAgyArgs(home: string): string[] {
   return ["--gemini_dir", home, "--app_data_dir", ACCOUNT_APP_DATA_DIR]
 }
 
-/** Credentials that would make agy use another identity than the account's own login. */
-const FOREIGN_CREDENTIAL_KEYS = [
+/** Credentials that would make agy use another identity than the chosen sign-in. */
+export const AMBIENT_CREDENTIAL_ENV_KEYS: readonly string[] = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "GOOGLE_APPLICATION_CREDENTIALS",
@@ -152,19 +152,33 @@ const FOREIGN_CREDENTIAL_KEYS = [
 ]
 
 /**
- * agy 1.5 keeps Google sign-ins in one shared OS keyring entry unless it
- * believes it runs over SSH; then it keeps them in a file in the account's
- * folder and signs in with `--login`. T3 Code sets the same variables.
+ * A copy of `base` without ambient Google credentials, the plugin's own
+ * ANTIGRAVITY_ACP_* settings and OpenChamber's service token: agy only gets
+ * the sign-in it was chosen to use. Windows matches names case-insensitively.
+ */
+export function withoutAmbientCredentials(
+  base: NodeJS.ProcessEnv,
+  keep: readonly string[] = [],
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const doomed = new Set(AMBIENT_CREDENTIAL_ENV_KEYS.filter((k) => !keep.includes(k)))
+  const env: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(base)) {
+    const name = platform === "win32" ? key.toUpperCase() : key
+    if (doomed.has(name) || name.startsWith("ANTIGRAVITY_ACP_") || name.startsWith("OPENCHAMBER_SERVICE_")) continue
+    env[key] = value
+  }
+  return env
+}
+
+/**
+ * Keeps the account's Google login in a file in its own folder, through agy's
+ * own setting, instead of the OS keyring entry every account would share.
  */
 export function accountAgyEnv(home: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {}
-  const doomed = new Set(FOREIGN_CREDENTIAL_KEYS)
-  for (const [key, value] of Object.entries(base)) {
-    if (!doomed.has(process.platform === "win32" ? key.toUpperCase() : key)) env[key] = value
-  }
+  const env = withoutAmbientCredentials(base)
   env.GEMINI_HOME = home
-  env.AGY_ACP_FORCE_FILE_STORAGE = "1"
-  env.SSH_CONNECTION = base.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0"
+  env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = "1"
   return env
 }
 

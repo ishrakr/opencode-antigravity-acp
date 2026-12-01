@@ -19,15 +19,21 @@ Like T3 Code's Antigravity provider:
 - **Antigravity is the agent.** OpenCode's system prompt, agents, skills and tools never reach `agy`. Antigravity uses its own tools, rules, MCP servers and settings, as it does in the terminal.
 - **Only your message is sent.** Each turn sends your latest message and its attachments. Antigravity keeps the conversation itself and resumes it with `session/resume`; earlier turns are never sent again.
 - **Rewinds start over.** If you revert, undo or edit messages in OpenCode, Antigravity's copy no longer matches. The next turn starts a new Antigravity session and gives it the conversation you kept, as T3 Code does after a rollback, and says so in the reply.
-- **One provider per session.** A session that already has replies from another OpenCode model stays with that model: start a new session to use Antigravity. Switching between Antigravity models keeps the conversation, through `agy`'s own model option.
-- **Your sign-in, never another.** The plugin uses the sign-in method you select and never falls back to a different one. Ambient `GEMINI_API_KEY` and `GOOGLE_*` variables are ignored.
-- **OpenCode doesn't add work.** OpenCode's compaction and background requests aren't sent to `agy`. Send `/compact` to have Antigravity compact its own conversation.
+- **One provider per session.** A session that already has replies from another OpenCode model, or another Antigravity account, stays with it: start a new session instead. Switching between models of the same account keeps the conversation, through `agy`'s own model option.
+- **Your sign-in, never another.** The plugin uses the sign-in method you select and never falls back to a different one. Ambient Gemini and Google Cloud credential variables are removed from `agy`'s environment; Agent Platform with Application Default Credentials keeps `GOOGLE_APPLICATION_CREDENTIALS`.
+- **OpenCode doesn't add work.** OpenCode's compaction and background requests aren't sent to `agy`. Send `/compact` to have Antigravity compact its own conversation. The only work the plugin starts by itself is reading each signed-in account's model list when OpenCode starts (refreshed every six hours), through `agy`'s own `session/new`.
 
 ### Terms of Service
 
-Google's [Antigravity Terms](https://antigravity.google/terms) and [FAQ](https://antigravity.google/docs/faq#why-cant-i-use-third-party-software-such-as-claude-code-openclaw-or-opencode-with-my-antigravity-login) restrict third-party software that uses an Antigravity login. Google's CLI team has said that connecting an ACP client such as Zed, JetBrains or T3 Code to the official `agy acp` server for single-user, interactive sessions is supported, and that extracting or proxying OAuth tokens into third-party agents, wrapping `agy -p` in autonomous agents, and multi-account pooling are not ([antigravity-cli#1411](https://github.com/google-antigravity/antigravity-cli/issues/1411)). The FAQ still names OpenCode, though, so this is not an official statement that this plugin is allowed.
+Google's [Antigravity Terms](https://antigravity.google/terms) (section 6) permit "running the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party UI (e.g., via agent client protocol)", calling it as a tool or subagent, and using the CLI in headless mode. That is what this plugin does: OpenCode is a UI around the unmodified `agy acp`, and Antigravity stays the agent.
 
-Use it for your own interactive sessions. Separate accounts (below) are each picked by you per session, as in T3 Code; the plugin never rotates or pools them, and you should not use them to get around one account's limits. For unattended automation, or to avoid the question entirely, select the **Gemini API key** or **Agent Platform** sign-in method. You are responsible for following Google's terms; every request uses your account and its quota.
+The same section forbids, and the plugin does not do:
+
+- **Using Antigravity credentials outside its runtime.** The plugin never reads, copies or sends a login; only `agy` touches its own token files.
+- **Modifying or bypassing the runtime, or using it as a raw model proxy for another agent loop.** OpenCode's system prompt, agents and tools never reach `agy`, OpenCode's background requests (titles, compaction, generate) are not sent to it, and `agy` runs its own tools.
+- **Sharing, pooling or reselling entitlements across users.** It is for your own sessions.
+
+Google's [FAQ](https://antigravity.google/docs/faq#can-i-use-antigravity-cli-headless-mode-in-third-party-coding-agents-or-automate-account-switching) also says automating account rotation is not supported on consumer plans: separate accounts here are picked by you, a session stays on one account, and nothing switches on its own. The FAQ still names OpenCode among third-party tools that may not use an Antigravity login; the Terms above, updated on November 30, 2026, allow ACP wrappers. You are responsible for following Google's terms; every request uses your account and its quota. To avoid the question entirely, use the **Gemini API key** or **Agent Platform** sign-in method.
 
 ---
 
@@ -81,7 +87,7 @@ node ~/path/to/opencode-antigravity-acp/bin/agy-accounts.js add "Work"
 | `agy-accounts rename <name> <new>` | Change the name shown in OpenCode |
 | `agy-accounts remove <name>` | Remove it and delete its folder |
 
-- Each account lives in `~/.local/state/opencode-antigravity-acp/accounts/<id>` (set `ANTIGRAVITY_ACP_STATE_DIR` to move it). As in T3 Code, the plugin starts `agy` with that folder as `GEMINI_HOME`, `--gemini_dir` and `--app_data_dir antigravity-acp`, with `AGY_ACP_FORCE_FILE_STORAGE=1` and a placeholder `SSH_CONNECTION`, so the login is kept in a file in that folder instead of the OS keyring entry every account would share. Google API keys and Cloud variables are removed from its environment.
+- Each account lives in `~/.local/state/opencode-antigravity-acp/accounts/<id>` (set `ANTIGRAVITY_ACP_STATE_DIR` to move it). As in T3 Code, the plugin starts `agy` with that folder as `GEMINI_HOME`, `--gemini_dir` and `--app_data_dir antigravity-acp`, with `agy`'s own `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` setting, so the login is kept in a file in that folder instead of the OS keyring entry every account would share. The plugin never reads that file; only `agy` does. Google API keys and Cloud variables are removed from its environment.
 - Your `AGENTS.md`, `GEMINI.md` and skills in `~/.gemini` are linked into each folder, so every account follows the same rules. Logins and MCP settings stay separate.
 - Extra accounts always use their own Google login, whatever `authMethod` the main provider uses.
 - **One account per session.** After an account has replied in a session, another account's models decline to continue it, as they do for another model's replies. To use another account, start a new session. Moving a conversation between accounts would amount to rotating accounts, which Google's terms forbid.
@@ -108,8 +114,8 @@ node ~/path/to/opencode-antigravity-acp/bin/agy-accounts.js add "Work"
 
 1. **No token extraction or spoofing:** never reads Antigravity's credential storage or changes `agy`'s headers or binary.
 2. **Nothing from OpenCode's agent:** `input.system = []` and `input.tools` is reduced to OpenCode's `question` tool, used only to show agy's questions. No MCP servers are attached and no `appendSystemPrompt` is passed to `session/new` / `session/resume`.
-3. **No replay:** only the latest user message and its attachments are sent. A session with another model's replies is refused, not handed over. After a rewind, the new `agy` session gets the conversation you kept, once.
-4. **Fail-fast circuit breaker:** detects upstream API/quota errors (`RESOURCE_EXHAUSTED`, `code 429`, `code 403`, `PERMISSION_DENIED`, `API error (attempt N)`), cancels `agy acp` immediately, trips a persisted 60-second cooldown, and skips automatic replay after server restarts.
+3. **No replay:** only the latest user message and its attachments are sent. A session with another model's or another account's replies is refused, not handed over. After a rewind, the new `agy` session gets the conversation you kept, once.
+4. **Fail-fast circuit breaker:** on a quota error (`RESOURCE_EXHAUSTED`, `code 429`, `API error (attempt N)`) it cancels the turn and pauses that model group (Gemini, or Claude & GPT) for 60 seconds; a permission error (`code 403`, `PERMISSION_DENIED`) stops the `agy` process and pauses every model. Pauses are per account, survive a restart, and an automatic replay after a server restart is skipped. It never retries, and never moves you to another account.
 5. **Clean plugin disable / reload:** disposing mid-turn ends the stream without a retryable error, so OpenCode doesn't enter retry loops.
 
 ### Honest Risks to Know
@@ -154,7 +160,7 @@ After restarting the OpenCode service, press `Ctrl+R` in OpenCode Desktop (if al
 
 ## Controls & Slash Commands
 
-When an **Antigravity (ACP)** model is active, an **`ACP`** pill appears above the composer:
+When a model from any Antigravity provider is active, an **`ACP`** pill appears above the composer:
 
 - **Approval mode:**
   - `Auto` — Approves edits and shell commands automatically.
@@ -163,8 +169,8 @@ When an **Antigravity (ACP)** model is active, an **`ACP`** pill appears above t
   - `Plan` — Creates a plan before executing changes.
 - **Sign-in:** the chip in the popover shows the method in use, such as `Google account`, and the account name for an extra account.
 - **Actions & Slash commands:**
-  - `/agy-reset` — Disposes and resets the active Antigravity ACP session for the current session (background command).
-  - `/agy-reload` — Forces live model & reasoning-effort discovery from `agy acp` and reloads providers.
+  - `/agy-reset` — Disposes and resets the active Antigravity ACP session for the current session.
+  - `/agy-reload` — Reads the current account's models and reasoning levels from `agy acp` again and reloads providers.
 
 ---
 

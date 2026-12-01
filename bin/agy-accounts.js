@@ -113,7 +113,7 @@ function findAccount(accounts, query) {
 function accountAgyArgs(home) {
   return ["--gemini_dir", home, "--app_data_dir", ACCOUNT_APP_DATA_DIR];
 }
-var FOREIGN_CREDENTIAL_KEYS = [
+var AMBIENT_CREDENTIAL_ENV_KEYS = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "GOOGLE_APPLICATION_CREDENTIALS",
@@ -124,16 +124,21 @@ var FOREIGN_CREDENTIAL_KEYS = [
   "GCLOUD_PROJECT",
   "CLOUDSDK_CORE_PROJECT"
 ];
-function accountAgyEnv(home, base = process.env) {
+function withoutAmbientCredentials(base, keep = [], platform = process.platform) {
+  const doomed = new Set(AMBIENT_CREDENTIAL_ENV_KEYS.filter((k) => !keep.includes(k)));
   const env = {};
-  const doomed = new Set(FOREIGN_CREDENTIAL_KEYS);
   for (const [key, value] of Object.entries(base)) {
-    if (!doomed.has(process.platform === "win32" ? key.toUpperCase() : key))
-      env[key] = value;
+    const name = platform === "win32" ? key.toUpperCase() : key;
+    if (doomed.has(name) || name.startsWith("ANTIGRAVITY_ACP_") || name.startsWith("OPENCHAMBER_SERVICE_"))
+      continue;
+    env[key] = value;
   }
+  return env;
+}
+function accountAgyEnv(home, base = process.env) {
+  const env = withoutAmbientCredentials(base);
   env.GEMINI_HOME = home;
-  env.AGY_ACP_FORCE_FILE_STORAGE = "1";
-  env.SSH_CONNECTION = base.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0";
+  env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = "1";
   return env;
 }
 var SHARED_USER_CONFIG = [
@@ -248,7 +253,7 @@ var USAGE = `Usage: agy-accounts <command>
   remove <name> [--yes]  Remove the account and delete its folder
 
 Your normal agy login stays the "Antigravity (ACP)" provider. Each account here
-adds a provider such as "Antigravity (Work)" with the same models; pick its
+adds a provider such as "Antigravity (Work)" with the models that account may use; pick its
 models to use that account in a session. Nothing switches accounts on its own.
 Restart OpenCode after adding, renaming or removing an account.`;
 

@@ -12,8 +12,8 @@ if (!port || !serviceToken) {
 
 /**
  * Each read starts agy once per account (about 2 s and 240 MB each).
- * Refreshes from several screens share one run, and a reading where the main
- * account succeeded is reused for a minute.
+ * Refreshes from several screens share one run, and a reading where any
+ * account answered is reused for a minute.
  */
 const CACHE_MS = 60_000
 let inFlight: Promise<AccountsQuota> | undefined

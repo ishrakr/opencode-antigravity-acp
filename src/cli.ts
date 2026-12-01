@@ -34,7 +34,7 @@ const USAGE = `Usage: agy-accounts <command>
   remove <name> [--yes]  Remove the account and delete its folder
 
 Your normal agy login stays the "Antigravity (ACP)" provider. Each account here
-adds a provider such as "Antigravity (Work)" with the same models; pick its
+adds a provider such as "Antigravity (Work)" with the models that account may use; pick its
 models to use that account in a session. Nothing switches accounts on its own.
 Restart OpenCode after adding, renaming or removing an account.`
 
