@@ -145,12 +145,12 @@ describe("SessionBridgeManager native ACP tool results", () => {
 
     const calls = parts.filter((p) => p.type === "tool-call")
     expect(calls.map((p) => [p.toolCallId, p.toolName])).toEqual([
-      ["read", "antigravity.read"],
+      ["read", "read"],
       ["run", "antigravity.shell"],
     ])
     const results = parts.filter((p) => p.type === "tool-result")
     expect(results.map((p) => [p.toolCallId, p.toolName, p.result, p.isError])).toEqual([
-      ["read", "antigravity.read", "file text", false],
+      ["read", "read", "file text", false],
       ["run", "antigravity.shell", "command failed", true],
     ])
   })
@@ -181,7 +181,7 @@ describe("SessionBridgeManager native ACP tool results", () => {
     expect(results).toHaveLength(1)
     expect(results[0]).toMatchObject({
       toolCallId: "read",
-      toolName: "antigravity.read",
+      toolName: "read",
       result: "file text",
       isError: false,
     })
@@ -201,7 +201,7 @@ describe("Antigravity tool display (shapes recorded from agy 1.5.14)", () => {
         rawInput: { Path: file, StartLine: 10, EndLine: 19 },
         locations: [{ path: file }],
       }),
-    ).toEqual({ name: "antigravity.read", input: { path: file, offset: 10, limit: 10 } })
+    ).toEqual({ name: "read", input: { path: file, offset: 10, limit: 10 } })
     expect(
       describeAcpToolCall({
         sessionUpdate: "tool_call",
@@ -298,8 +298,8 @@ describe("Antigravity tool display (shapes recorded from agy 1.5.14)", () => {
     expect(diff).toContain("@@ -15,6 +15,6 @@\n line 15\n line 16\n line 17\n-line 18\n+LINE 18\n")
   })
 
-  test("history sanitizer flattens Antigravity tools", () => {
-    for (const name of ["antigravity.shell"]) {
+  test("history sanitizer flattens Antigravity tools, also without the marker OpenCode drops for other providers", () => {
+    for (const name of ["antigravity.shell", "antigravity.read", "read"]) {
       const msgs: any[] = [
         { role: "assistant", content: [{ type: "tool-call", name, input: { command: "ls" }, providerExecuted: true }] },
       ]
@@ -309,6 +309,12 @@ describe("Antigravity tool display (shapes recorded from agy 1.5.14)", () => {
     }
     expect(isAcpToolName("shell")).toBe(false)
     expect(isAcpToolName("acp_run_command")).toBe(false)
+    // OpenCode's own read runs locally: never provider-executed, never flattened.
+    const own: any[] = [
+      { role: "assistant", content: [{ type: "tool-call", name: "read", input: { path: "a" }, providerExecuted: false }] },
+    ]
+    sanitizeForNonAcpModel(own)
+    expect(own[0].content[0].type).toBe("tool-call")
   })
 
   test("streams the readable tool call and result through doStream", async () => {

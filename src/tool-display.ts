@@ -6,13 +6,23 @@ import type { AcpSessionUpdate } from "./acp-client.js"
  * diff, command and output. Names keep the `antigravity.` prefix, so they
  * never collide with OpenCode's executable tools; clients that read the last
  * dotted segment (OpenChamber) still pick the matching renderer.
+ *
+ * Reads are the exception and are named plain `read`: OpenChamber shows a
+ * read's folder only for that exact name. They are provider-executed, so
+ * OpenCode never runs its own `read` for them.
  */
 
 const ACP_TOOL_PREFIX = "antigravity."
+const UNPREFIXED_READ = "read"
 
+/**
+ * Whether a provider-executed tool part is agy's. OpenCode drops the
+ * Antigravity marker when it replays history to another provider, so the
+ * name decides; OpenCode's own `read` is never provider-executed.
+ */
 export function isAcpToolName(name: unknown): boolean {
   const n = String(name ?? "")
-  return n.startsWith(ACP_TOOL_PREFIX)
+  return n.startsWith(ACP_TOOL_PREFIX) || n === UNPREFIXED_READ
 }
 
 type Shape = "read" | "edit" | "write" | "shell" | "grep" | "glob" | "list" | "websearch" | "webfetch"
@@ -154,7 +164,8 @@ export function describeAcpToolCall(update: AcpSessionUpdate): AcpToolDisplay {
       input = { url: pick(raw, "Url", "url") }
       break
   }
-  return { name: `${ACP_TOOL_PREFIX}${DISPLAY_NAME[shape]}`, input: withoutUndefined(input) }
+  const name = shape === "read" ? UNPREFIXED_READ : `${ACP_TOOL_PREFIX}${DISPLAY_NAME[shape]}`
+  return { name, input: withoutUndefined(input) }
 }
 
 interface DiffContent {
