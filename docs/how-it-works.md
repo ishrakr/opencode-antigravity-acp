@@ -43,12 +43,26 @@ Google's [Antigravity Terms](https://antigravity.google/terms) (section 6) permi
 The same section forbids, and the plugin does not do:
 
 - **Using Antigravity credentials outside its runtime.** The plugin never reads, copies or sends a login; only `agy` touches its own token files.
-- **Modifying or bypassing the runtime, or using it as a raw model proxy for another agent loop.** OpenCode's system prompt, agents and tools never reach `agy`, OpenCode's background requests are not sent to it, and `agy` runs its own tools.
+- **Modifying or bypassing the runtime, or using it as a raw model proxy for another agent loop.** OpenCode's system prompt, agents and tools never reach `agy`, OpenCode's background requests (titles, automatic compaction, generate) are not sent to it, and `agy` runs its own tools. `/compact` runs `agy`'s own compaction rather than OpenCode's summary prompt.
 - **Sharing, pooling or reselling entitlements across users.** It is for your own sessions.
 
-Google's [FAQ](https://antigravity.google/docs/faq#can-i-use-antigravity-cli-headless-mode-in-third-party-coding-agents-or-automate-account-switching) says automating account rotation is not supported on consumer plans. Here you pick each account, a session stays on one account, and nothing switches on its own.
+Google's [FAQ](https://antigravity.google/docs/faq#can-i-use-third-party-software-such-as-claude-code-openclaw-or-opencode-with-my-antigravity-account) answers the OpenCode question directly: using Antigravity credentials inside third-party software is not allowed, but "running the unmodified Antigravity harness through its supported interfaces is permitted—including wrapping it with a third-party UI (for example, via Agent Client Protocol)". The plugin does the second: OpenCode never holds an Antigravity credential, it talks to `agy acp`.
 
-The FAQ still names OpenCode among third-party tools that may not use an Antigravity login; the Terms above, updated on November 30, 2026, allow ACP wrappers. **You are responsible for following Google's terms**: every request uses your account and its quota. To avoid the question entirely, use the **Gemini API key** or **Agent Platform** sign-in method.
+How each part of the plugin uses `agy`:
+
+| Part | Interface | Starts work on its own? |
+| :--- | :--- | :--- |
+| Chat turns | `agy acp` (`session/prompt` with your message) | No |
+| `/compact` | `agy`'s own `/compact` command, in the session's `agy` conversation | No: only when you run it |
+| Model list | `agy acp` `session/new`, read and closed without a prompt | At startup when the saved list is older than six hours |
+| Extra-account sign-in | `agy acp --login` | No: only when you run `agy-accounts` |
+| Quota section (OpenChamber) | headless `agy -p "/quota"`, a local command with no model turn | Every minute while the section is visible |
+
+The flags the plugin passes are `agy acp`'s own (`--stdio`, `--process-per-session`, `--add-dir`, `--gemini_dir`, `--app_data_dir`). For extra accounts it also sets `GEMINI_HOME` and `agy`'s `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, which make `agy` keep that account's login in a file in its own folder instead of the OS keyring. Both are `agy`'s own settings and change where `agy` stores data, not how it runs; the file-storage setting is in `agy`'s release notes but not yet on the public docs pages.
+
+The Terms no longer say anything about several accounts of one person. The plugin still keeps each session on the account you picked and never switches accounts by itself, for example on a quota error: that is the line the earlier FAQ drew ("automating account switching"), and section 6(c) still forbids sharing or pooling entitlements across users.
+
+**You are responsible for following Google's terms**: every request uses your account and its quota. To avoid the question entirely, use the **Gemini API key** or **Agent Platform** sign-in method.
 
 ## Honest risks
 

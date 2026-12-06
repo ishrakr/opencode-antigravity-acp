@@ -60,7 +60,7 @@ Your main account is whatever `agy` itself is signed in to. You have two options
 
 After an account has replied in a session, that session stays on it. Models of another account, or of any other OpenCode provider, decline to continue it and ask you to start a new session. Switching between models **of the same account** keeps the conversation.
 
-This is deliberate: moving a conversation between accounts would amount to rotating accounts, which Google's terms forbid for consumer plans.
+This is deliberate: moving a conversation between accounts would amount to switching accounts automatically, which Google's FAQ has warned against. See [Google's terms](./how-it-works.md#googles-terms).
 
 ## What each account shares and keeps separate
 
