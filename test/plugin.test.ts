@@ -2486,7 +2486,7 @@ describe("Token/context window usage reporting", () => {
     return { bridge, getOnUpdate: () => onUpdateRef }
   }
 
-  test("session/prompt usage wins over usage_update (used:0 and used=input+output)", async () => {
+  test("session/prompt usage is used when usage_update reports no context (used:0)", async () => {
     const fullUsage = {
       inputTokens: 1000,
       outputTokens: 200,
@@ -2495,7 +2495,7 @@ describe("Token/context window usage reporting", () => {
       thoughtTokens: 50,
       totalTokens: 1200,
     }
-    for (const used of [0, 1200]) {
+    for (const used of [0]) {
       const { bridge } = makeUsageBridge((onUpdate) => async (sid: string) => {
         onUpdate?.(sid, { sessionUpdate: "usage_update", used })
         return { stopReason: "end_turn", usage: { ...fullUsage } }
@@ -2544,6 +2544,77 @@ describe("Token/context window usage reporting", () => {
     expect(finish.usage.outputTokens.text).toBe(150)
     expect(finish.usage.inputTokens.noCache).toBe(600)
     await bridge.disposeAll()
+  })
+
+  test("a multi-step turn's summed usage is capped to agy's context size", async () => {
+    // agy's session/prompt usage adds up every model call of the turn: here
+    // more than the whole 1M window, while agy's context holds 200k.
+    const { bridge } = makeUsageBridge((onUpdate) => async (sid: string) => {
+      onUpdate?.(sid, { sessionUpdate: "usage_update", used: 200_000, size: 1_048_576 })
+      return {
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 185_511,
+          cachedReadTokens: 865_252,
+          outputTokens: 3_166,
+          thoughtTokens: 1_331,
+          totalTokens: 185_511 + 865_252 + 3_166,
+        },
+      }
+    })
+    const lm = bridge.createLanguageModel("gemini-4-neon")
+    const res = await lm.doStream({
+      prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+      headers: { "x-opencode-session-id": "ses-usage-cap" },
+    } as any)
+    const finish = (await readAllParts(res.stream)).find((p) => p.type === "finish")
+    const u = finish.usage
+    expect(u.inputTokens.total).toBe(200_000 - 3_166)
+    expect(u.inputTokens.total + u.outputTokens.total).toBe(200_000)
+    expect(u.inputTokens.cacheRead + u.inputTokens.noCache).toBe(u.inputTokens.total)
+    expect(u.outputTokens.total).toBe(3_166)
+    await bridge.disposeAll()
+  })
+
+  test("agy's context size, not the turn's summed calls, is the input OpenCode compacts on", async () => {
+    // A long agentic turn: session/prompt adds up every model call, far past the window.
+    const turnTotals = {
+      inputTokens: 185_511,
+      outputTokens: 1_835,
+      cachedReadTokens: 865_252,
+      thoughtTokens: 1_331,
+      totalTokens: 185_511 + 865_252 + 1_835,
+    }
+    {
+      const { bridge } = makeUsageBridge((onUpdate) => async (sid: string) => {
+        onUpdate?.(sid, { sessionUpdate: "usage_update", used: 240_000, size: 1_048_576 })
+        return { stopReason: "end_turn", usage: { ...turnTotals } }
+      })
+      const lm = bridge.createLanguageModel("gemini-4-neon")
+      const res = await lm.doStream({
+        prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+        headers: { "x-opencode-session-id": "ses-usage-ctx" },
+      } as any)
+      const finish = (await readAllParts(res.stream)).find((p) => p.type === "finish")
+      const input = finish.usage.inputTokens
+      expect(input.total + finish.usage.outputTokens.total).toBe(240_000)
+      expect((input.cacheRead ?? 0) + (input.cacheWrite ?? 0) + input.noCache).toBe(input.total)
+      expect(finish.usage.outputTokens.total).toBe(1_835)
+      await bridge.disposeAll()
+    }
+    // Without agy's context size, totals larger than the window are not reported as context.
+    {
+      const { bridge } = makeUsageBridge(() => async () => ({ stopReason: "end_turn", usage: { ...turnTotals } }))
+      const lm = bridge.createLanguageModel("gemini-4-neon")
+      const res = await lm.doStream({
+        prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+        headers: { "x-opencode-session-id": "ses-usage-ctx-none" },
+      } as any)
+      const finish = (await readAllParts(res.stream)).find((p) => p.type === "finish")
+      expect(finish.usage.inputTokens.total).toBeUndefined()
+      expect(finish.usage.outputTokens.total).toBe(1_835)
+      await bridge.disposeAll()
+    }
   })
 
   test("usage_update used as fallback when prompt omits usage; used:0 ignored", async () => {

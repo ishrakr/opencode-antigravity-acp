@@ -12,7 +12,7 @@ import {
 import { AUTO_COMPACTION_SUMMARY, CompactionRequests } from "./compaction.js"
 import { sanitizeForAcpModel, sanitizeForNonAcpModel } from "./history-sanitizer.js"
 import { AcpRpc } from "./rpc.js"
-import { ANTIGRAVITY_WARNING_METADATA_KEY, SessionBridgeManager } from "./session-bridge.js"
+import { ACP_CONTEXT_WINDOW, ANTIGRAVITY_WARNING_METADATA_KEY, SessionBridgeManager } from "./session-bridge.js"
 
 function buildModelEntries(
   models: readonly AcpDiscoveredModel[],
@@ -46,7 +46,7 @@ function buildModelEntries(
     status: isLegacyAcpModel(m.id) ? "deprecated" : "active",
     enabled: true,
     limit: {
-      context: 1048576,
+      context: ACP_CONTEXT_WINDOW,
       output: 65536,
     },
   }))

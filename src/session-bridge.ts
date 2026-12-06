@@ -316,7 +316,51 @@ function catalogSignature(models: readonly AcpDiscoveredModel[]): string {
   return JSON.stringify(models.map((m) => [m.id, m.name, m.family, m.defaultAcpModelId, m.variants]))
 }
 
+/** The context window reported to OpenCode for every Antigravity model. */
+export const ACP_CONTEXT_WINDOW = 1_048_576
+
+/**
+ * Usage for OpenCode. OpenCode sizes the conversation from the last reply's
+ * input + cache + output tokens and compacts near the context window, but
+ * agy's `session/prompt` usage adds up every model call of the turn: a turn
+ * with many tool steps reports more than the whole window although agy's
+ * context is much smaller, and OpenCode then compacts after every turn.
+ * When agy reported its context size (`usage_update.used`), the input is
+ * capped so input + output equals it. Without it, summed totals larger than
+ * the window can't be the context and are left out.
+ */
 function buildUsage(
+  raw?: AcpPromptResult["usage"],
+  activeContextUsed?: number,
+): LanguageModelV3Usage {
+  const usage = buildTurnUsage(raw, activeContextUsed)
+  const input = usage.inputTokens.total
+  if (input === undefined) return usage
+  const output = usage.outputTokens.total ?? 0
+  const used =
+    typeof activeContextUsed === "number" && Number.isFinite(activeContextUsed) && activeContextUsed > 0
+      ? activeContextUsed
+      : undefined
+  if (used === undefined) {
+    if (input + output <= ACP_CONTEXT_WINDOW) return usage
+    return { ...usage, inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined } }
+  }
+  const contextInput = Math.max(0, used - output)
+  if (input <= contextInput) return usage
+  const cacheRead = Math.min(usage.inputTokens.cacheRead ?? 0, contextInput)
+  const cacheWrite = Math.min(usage.inputTokens.cacheWrite ?? 0, contextInput - cacheRead)
+  return {
+    ...usage,
+    inputTokens: {
+      total: contextInput,
+      noCache: contextInput - cacheRead - cacheWrite,
+      cacheRead: usage.inputTokens.cacheRead === undefined ? undefined : cacheRead,
+      cacheWrite: usage.inputTokens.cacheWrite === undefined ? undefined : cacheWrite,
+    },
+  }
+}
+
+function buildTurnUsage(
   raw?: AcpPromptResult["usage"],
   activeContextUsed?: number,
 ): LanguageModelV3Usage {
