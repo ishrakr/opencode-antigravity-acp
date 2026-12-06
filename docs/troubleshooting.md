@@ -52,6 +52,8 @@ The account ran out of quota for that model group. The group is paused for 60 se
 
 Not an error: you reverted or edited messages, so Antigravity started a new session with the conversation you kept. See [Rewinds and edits](./usage.md#rewinds-and-edits).
 
+If you see it right after compacting the session, update the plugin to 0.6.3 or later: earlier versions took an OpenCode 2.4 compaction for a rewind.
+
 ## "Plugin reloaded ... agy sessions were torn down"
 
 The plugin was reloaded (for example after an update or a file change during development). Send a new message; Antigravity resumes its own session.

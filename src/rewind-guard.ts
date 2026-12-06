@@ -16,11 +16,20 @@ export interface DeliveredTurns {
   readonly index: number
   /** Fingerprint of every user message up to and including that one. */
   readonly hash: string
-  /** Compaction summaries in the history when it was sent. */
-  readonly compactions: number
+  /**
+   * Fingerprint of the compaction checkpoints in the history when it was
+   * sent. Missing in records saved before 0.6.3, which then skip one check.
+   */
+  readonly checkpoint?: string
 }
 
-const COMPACTION_PREFIX = /^\[(Prior conversation summary\]\n|Prior conversation checkpoint\]$)/
+/**
+ * How a compaction appears in the request. OpenCode 2.4 sends it as a user
+ * message starting with `<conversation-checkpoint>`; older versions sent a
+ * `compaction` part, which the history sanitizer rewrites to the bracketed
+ * placeholders.
+ */
+const COMPACTION_PREFIX = /^\s*(<conversation-checkpoint>|\[Prior conversation summary\]\n|\[Prior conversation checkpoint\]$)/
 
 export function isDeliveredTurns(raw: unknown): raw is DeliveredTurns {
   if (!raw || typeof raw !== "object") return false
@@ -29,7 +38,7 @@ export function isDeliveredTurns(raw: unknown): raw is DeliveredTurns {
     typeof r.acpSessionId === "string" &&
     typeof r.hash === "string" &&
     Number.isInteger(r.index) &&
-    typeof r.compactions === "number"
+    (r.checkpoint === undefined || typeof r.checkpoint === "string")
   )
 }
 
@@ -42,21 +51,36 @@ function userMessageHash(msg: LanguageModelV3Prompt[number]): string {
   return h.digest("hex").slice(0, 16)
 }
 
-function countCompactions(prompt: LanguageModelV3Prompt): number {
-  let n = 0
+/** True for a request message that stands for compacted conversation. */
+export function isCompactionText(text: unknown): boolean {
+  return typeof text === "string" && COMPACTION_PREFIX.test(text)
+}
+
+/**
+ * Fingerprint of every compaction checkpoint in the history, "" when there
+ * is none. A new or updated compaction changes it, even when the count of
+ * checkpoints stays the same (OpenCode replaces its checkpoint).
+ */
+function checkpointFingerprint(prompt: LanguageModelV3Prompt): string {
+  const h = createHash("sha256")
+  let found = false
   for (const msg of prompt) {
-    if (!Array.isArray(msg.content)) continue
-    for (const part of msg.content as any[]) {
-      if (part?.type === "text" && typeof part.text === "string" && COMPACTION_PREFIX.test(part.text)) n++
+    const parts = typeof msg.content === "string" ? [{ type: "text", text: msg.content }] : (msg.content as any[])
+    if (!Array.isArray(parts)) continue
+    for (const part of parts) {
+      if (part?.type === "text" && isCompactionText(part.text)) {
+        found = true
+        h.update(`${String(part.text)}\n`)
+      }
     }
   }
-  return n
+  return found ? h.digest("hex").slice(0, 16) : ""
 }
 
 interface TurnHistory {
   /** For each of OpenCode's user messages, a fingerprint of it and every earlier one. */
   readonly hashes: readonly string[]
-  readonly compactions: number
+  readonly checkpoint: string
 }
 
 export function readTurnHistory(prompt: LanguageModelV3Prompt): TurnHistory {
@@ -67,18 +91,18 @@ export function readTurnHistory(prompt: LanguageModelV3Prompt): TurnHistory {
     chain = createHash("sha256").update(`${chain}:${userMessageHash(msg)}`).digest("hex").slice(0, 24)
     hashes.push(chain)
   }
-  return { hashes, compactions: countCompactions(prompt) }
+  return { hashes, checkpoint: checkpointFingerprint(prompt) }
 }
 
 /**
  * Whether the messages agy received are no longer OpenCode's history:
  * reverting or editing removes or changes one of them. Messages agy
  * never received (a local cooldown reply, for example) only add to the
- * history. A compaction shortens the history, so nothing is checked until
- * the next message is recorded.
+ * history. A compaction replaces earlier messages with a checkpoint, so
+ * the history is not comparable until the next message is recorded.
  */
 export function historyDiverged(record: DeliveredTurns | undefined, history: TurnHistory): boolean {
-  if (!record || record.compactions !== history.compactions) return false
+  if (!record || record.checkpoint !== history.checkpoint) return false
   return history.hashes[record.index] !== record.hash
 }
 
@@ -86,7 +110,7 @@ export function historyDiverged(record: DeliveredTurns | undefined, history: Tur
 export function recordDelivery(history: TurnHistory, acpSessionId: string): DeliveredTurns | undefined {
   const index = history.hashes.length - 1
   if (index < 0) return undefined
-  return { acpSessionId, index, hash: history.hashes[index], compactions: history.compactions }
+  return { acpSessionId, index, hash: history.hashes[index], checkpoint: history.checkpoint }
 }
 
 const MAX_HANDOFF_CHARS = 120_000

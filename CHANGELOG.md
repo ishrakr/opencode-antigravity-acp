@@ -2,6 +2,10 @@
 
 Versions of the plugin (`package.json`). The OpenChamber quota extension has its own version, noted where it changed.
 
+## 0.6.3 (2026-12-06)
+
+- Fixed: compacting a session in OpenCode 2.4 was taken for a rewind, so the next message started a new Antigravity session with "Messages in this session were rewound or edited". OpenCode 2.4 sends a compaction as a `<conversation-checkpoint>` message, which the rewind check didn't recognise. Compactions no longer reset the Antigravity session; reverts and edits still do.
+
 ## 0.6.2 (2026-12-01)
 
 - `agy`'s file reads are named plain `read`, so OpenChamber shows the folder of each file read. Other tools keep the `antigravity.` prefix.

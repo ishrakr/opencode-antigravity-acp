@@ -15,6 +15,7 @@ import { buildThinAcpPromptBlocks, MAX_TEXT_ATTACHMENT_BYTES } from "../src/hist
 import {
   buildKeptConversation,
   historyDiverged,
+  isDeliveredTurns,
   readTurnHistory,
   recordDelivery,
 } from "../src/rewind-guard.js"
@@ -232,6 +233,27 @@ describe("rewind and edit guard", () => {
     // After a compaction the history is not comparable.
     const compacted = [{ role: "user", content: [{ type: "text", text: "[Prior conversation summary]\nsum" }] }, user("y")]
     expect(historyDiverged(rec2, readTurnHistory(compacted as any))).toBe(false)
+  })
+
+  test("an OpenCode 2.4 checkpoint is a compaction, not a rewind", () => {
+    const checkpoint = (summary: string) => user(`<conversation-checkpoint>\nThe following is a summary.\n\n<summary>\n${summary}\n</summary>\n</conversation-checkpoint>`)
+    const before = [user("one"), assistant("a"), user("two")]
+    const rec = recordDelivery(readTurnHistory(before as any), "acp-1")!
+    // Compacted: earlier messages replaced by the checkpoint, recent turn kept.
+    const compacted = [checkpoint("s1"), user("two"), assistant("b"), user("three")]
+    expect(historyDiverged(rec, readTurnHistory(compacted as any))).toBe(false)
+    // Later turns compare against the compacted history again.
+    const rec2 = recordDelivery(readTurnHistory(compacted as any), "acp-1")!
+    expect(historyDiverged(rec2, readTurnHistory([...compacted, assistant("c"), user("four")] as any))).toBe(false)
+    expect(historyDiverged(rec2, readTurnHistory([checkpoint("s1"), user("two"), assistant("b"), user("other")] as any))).toBe(true)
+    // A second compaction replaces the checkpoint, keeping the count the same.
+    expect(historyDiverged(rec2, readTurnHistory([checkpoint("s2"), user("three"), assistant("c"), user("four")] as any))).toBe(false)
+  })
+
+  test("records saved before checkpoints were tracked skip one check", () => {
+    const old = { acpSessionId: "acp-1", index: 0, hash: "stale", compactions: 0 }
+    expect(isDeliveredTurns(old)).toBe(true)
+    expect(historyDiverged(old as any, readTurnHistory([user("x")] as any))).toBe(false)
   })
 
   test("the kept conversation excludes the latest message", () => {

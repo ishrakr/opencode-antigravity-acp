@@ -98,6 +98,8 @@ Up to 50 MiB per message. PDF copies live under `~/.local/state/opencode-antigra
 
 Antigravity keeps its own copy of the conversation. If you revert, undo or edit messages in OpenCode, that copy no longer matches. The next turn then starts a new Antigravity session and gives it the conversation you kept, once, and the reply says so. This is how T3 Code handles a rollback too.
 
+Compacting a session in OpenCode is not a rewind: Antigravity's session continues as it was.
+
 ## Sessions with other models
 
 A session that already has replies from another OpenCode model, or from another Antigravity account, stays with it. Antigravity models decline to continue it and ask you to start a new session. Likewise, Antigravity's replies are not handed to other models as their history.
