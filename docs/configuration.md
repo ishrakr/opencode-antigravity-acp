@@ -1,0 +1,78 @@
+# Configuration reference
+
+Everything you can set, in one place. Guides: [Sign-in methods](./sign-in.md), [Multiple accounts](./accounts.md).
+
+## Plugin options
+
+Set in the plugin's entry in `opencode.json(c)`:
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "github:ishrakr/opencode-antigravity-acp",
+      "options": { "authMethod": "oauth-personal" }
+    }
+  ]
+}
+```
+
+| Option | Values | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `authMethod` | `oauth-personal`, `oauth-business`, `gemini-api-key`, `agent-platform` | `oauth-personal` | main provider |
+| `apiKey` | string | | `gemini-api-key`, `agent-platform` |
+| `gcpProject` | string | | `oauth-business`, `agent-platform` |
+| `gcpLocation` | string | | `oauth-business`, `agent-platform` |
+
+## Environment variables
+
+| Variable | What it does |
+| :--- | :--- |
+| `AGY_BIN` | Path to the `agy` binary, when it isn't found automatically |
+| `ANTIGRAVITY_ACP_AUTH_METHOD` | Same as `authMethod` (the option wins) |
+| `ANTIGRAVITY_ACP_API_KEY` | Same as `apiKey`; prefer this to keep keys out of config files |
+| `ANTIGRAVITY_ACP_GCP_PROJECT` | Same as `gcpProject` |
+| `ANTIGRAVITY_ACP_GCP_LOCATION` | Same as `gcpLocation` |
+| `ANTIGRAVITY_ACP_STATE_DIR` | Folder for `accounts.json` and the account folders |
+| `XDG_STATE_HOME` | Base of the state folder (default `~/.local/state`) |
+
+None of these are passed on to `agy`; see [what is removed](./sign-in.md#what-happens-to-other-credentials).
+
+## Providers
+
+| Provider ID | Name in OpenCode | Account |
+| :--- | :--- | :--- |
+| `antigravity-acp` | Antigravity (ACP) | your normal `agy` login |
+| `antigravity-acp-<id>` | Antigravity (&lt;name&gt;) | an extra account, `<id>` from its name (`Work` → `work`) |
+
+Use these IDs in OpenCode settings that take a `provider/model`, such as `antigravity-acp-work/gemini-4-hydrogen`.
+
+## Commands
+
+| Where | Command |
+| :--- | :--- |
+| Terminal | `agy-accounts list`, `add`, `login`, `logout`, `rename`, `remove`, `main on/off` ([details](./accounts.md#commands)) |
+| Chat | `/agy-reset`, `/agy-reload`, `/compact` ([details](./usage.md#slash-commands)) |
+
+## Files
+
+| Path | Contents |
+| :--- | :--- |
+| `~/.gemini/` | `agy`'s own folder: your main login, rules, skills, MCP settings |
+| `~/.local/state/opencode-antigravity-acp/accounts.json` | Extra accounts and the main on/off switch |
+| `~/.local/state/opencode-antigravity-acp/accounts/<id>/` | One extra account's private `agy` folder, including its login |
+| `~/.local/state/opencode-antigravity-acp/attachments*/<session>/` | PDF copies for a session |
+
+OpenCode's plugin storage holds, per account: each session's Antigravity session ID, the turns already delivered (for rewind detection), cooldowns and the cached model list.
+
+## Fixed values
+
+| What | Value |
+| :--- | :--- |
+| Model list cache | 6 hours |
+| Cooldown after a quota error | 60 seconds, per model group and account |
+| Idle pre-started `agy` processes | at most 2 |
+| Text file attachment | 1 MiB each |
+| Attachments per message | 50 MiB |
+| Context window reported to OpenCode | 1,048,576 tokens |
+| Output limit reported to OpenCode | 65,536 tokens |

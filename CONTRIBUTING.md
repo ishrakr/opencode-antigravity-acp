@@ -27,7 +27,19 @@ Thanks for your interest in contributing!
    opencode service restart
    ```
 
-   Rebuild and commit the bundles when their sources change: `bun run build:gui` for `src/gui.tsx` (`dist/gui-experimental.cjs`), and `bun run build:cli` for `src/cli.ts`, `src/accounts.ts` or what they import (`bin/agy-accounts.js`). CI fails when either is out of date.
+   Rebuild and commit the bundles when their sources change: `bun run build:gui` for `src/gui.tsx` (`dist/gui-experimental.cjs`), `bun run build:cli` for `src/cli.ts`, `src/accounts.ts` or what they import (`bin/agy-accounts.js`), and `bun run build` in `openchamber-quota/` for the quota extension (`service/main.js`, `status/main.js`). CI fails when any of them is out of date.
+
+4. For the quota extension, run its checks too:
+
+   ```bash
+   cd openchamber-quota
+   bun install
+   bun x tsc --noEmit
+   bun test test
+   bun run build
+   ```
+
+[docs/architecture.md](./docs/architecture.md) maps the source files and how a turn flows through them.
 
 ## Non-Negotiable Architecture & Safety Rules
 
@@ -49,13 +61,14 @@ Pull requests **must** preserve these core invariants:
 1. Fork the repository and create a topic branch (`git checkout -b fix/my-change`).
 2. Add or update unit tests in `test/` for your changes.
 3. Ensure `bun run typecheck`, `bun test`, `bun run build:gui` and `bun run build:cli` all pass.
-4. Open a pull request with a clear summary of what changed and how it was tested.
+4. Update the docs a user would read: the guide in `docs/` that covers the feature, and `CHANGELOG.md`.
+5. Open a pull request with a clear summary of what changed and how it was tested.
 
 ## Releasing
 
 Releases publish to npm automatically — no tokens, no 2FA prompts:
 
-1. Bump the version in `package.json` and `src/acp-client.ts` (`clientInfo.version`) so both match.
+1. Bump the version in `package.json` and `src/acp-client.ts` (`clientInfo.version`) so both match, rebuild `bin/agy-accounts.js` (`bun run build:cli`), and add a `CHANGELOG.md` entry. Bump `openchamber-quota/package.json` too when the extension changed.
 2. Commit, then tag and push: `git tag vX.Y.Z && git push origin main vX.Y.Z` (the tag must equal `package.json` `version`, or CI fails loudly).
 3. The `publish` workflow runs `typecheck` + `test` + `build:gui` + `build:cli` and checks the committed bundles, then `npm publish --provenance` via OIDC trusted publishing.
 

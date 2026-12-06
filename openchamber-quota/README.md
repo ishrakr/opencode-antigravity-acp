@@ -1,16 +1,30 @@
 # Antigravity quota for OpenChamber
 
-An OpenChamber extension that adds an **Antigravity** section to Work Status: the remaining 5-hour and weekly limits of each Antigravity model group (Gemini, Claude & GPT), with refill times.
+An optional OpenChamber extension that adds an **Antigravity** section to Work Status: the remaining 5-hour and weekly limits of each Antigravity model group (Gemini; Claude & GPT), with refill times, for every account.
 
-It shows the groups `agy` reports, in its order, in every session. In a session that uses an Antigravity model, the other group is dimmed.
+## What it shows
 
-With [separate accounts](../README.md#separate-accounts) it lists every account under its name: your normal login as "Main" (unless turned off with `agy-accounts main off`), then each account you added. The order never changes; in an Antigravity session the other accounts are dimmed. An account that isn't signed in shows the command that signs it in. With only your normal login, the section looks as it always did.
+- The groups `agy` reports, in `agy`'s order, in every session.
+- With [separate accounts](../docs/accounts.md), every account under its name: your normal login as **Main** (unless turned off with `agy-accounts main off`), then each account in the order you added them. The order never changes.
+- In a session on an Antigravity model, the other accounts and the other group are dimmed, so the quota that session uses stands out.
+- An account that isn't signed in shows the command that signs it in: `agy-accounts login "<name>"`.
+- With only your normal login, the section shows just its groups, without account headings.
 
-It adds no card to Settings → Usage.
+It adds no card to **Settings → Usage**.
 
-It reads the quota from the Antigravity CLI's own `/quota` command (`agy -p "/quota" --output-format json`), with your existing `agy` login. It reads no tokens, calls no Google endpoint itself, and runs no model turn. Each read starts `agy` once per signed-in account (about 2 seconds and 240 MB each, one at a time); a reading where at least one account answered is reused for a minute.
+## How it reads the quota
 
-This extension is separate and optional. It runs `agy` in headless mode for its own `/quota` command, which Google's [Terms](https://antigravity.google/terms) (section 6) list as a supported interface. It reads the quota of personal Google logins only; with the API key or Agent Platform sign-in methods there is no Antigravity plan quota to show.
+It runs the Antigravity CLI's own `/quota` command, with each account's existing `agy` login:
+
+```bash
+agy -p "/quota" --output-format json
+```
+
+- It reads no tokens, calls no Google endpoint itself and runs no model turn, so it costs no quota.
+- Each read starts `agy` once per signed-in account, one at a time (about 2 seconds and 240 MB each). A reading where at least one account answered is reused for a minute; the section refreshes every minute while visible.
+- It removes ambient Google credentials from `agy`'s environment, like the plugin.
+
+Google's [Terms](https://antigravity.google/terms) (section 6) list headless use of the CLI as a supported interface. Only personal Google logins have an Antigravity plan quota; with the API key or Agent Platform sign-in methods there is nothing to show.
 
 ## Install
 
@@ -18,9 +32,31 @@ This extension is separate and optional. It runs `agy` in headless mode for its 
 2. In OpenChamber, open **Settings → Extensions**, add this folder (`openchamber-quota`), and allow the local service. The dialog says it runs `agy`; it receives no OpenCode credentials.
 3. The **Antigravity** section appears in Work Status.
 
-After an update that changes what the extension asks for, OpenChamber withdraws the earlier approval: the section asks you to allow the local service again in **Settings → Extensions**.
+Requires OpenChamber 2.6.0 or later. The built files (`service/main.js`, `status/main.js`) are committed, so nothing needs building.
 
-The built-in Antigravity card in OpenChamber reads a different account file (`antigravity-accounts.json`) and stays "Not configured" for `agy` logins; this extension is the one that works with `agy`.
+After an update that changes what the extension asks for, OpenChamber withdraws the earlier approval, and the section asks you to allow the local service again in **Settings → Extensions**.
+
+OpenChamber's built-in Antigravity card reads a different account file (`antigravity-accounts.json`) and stays "Not configured" for `agy` logins; this extension is the one that works with `agy`.
+
+## Messages
+
+| Message | What to do |
+| :--- | :--- |
+| Allow the local service for Antigravity quota in Settings → Extensions. | Allow it there |
+| Antigravity quota is paused in Settings → Extensions. | Resume it there |
+| Not signed in. Run: `agy-accounts login "<name>"` | Sign that account in |
+| agy was not found (...). Install the Antigravity CLI or set AGY_BIN. | Install `agy` or set `AGY_BIN` |
+| No Antigravity accounts. | Turn the main login on (`agy-accounts main on`) or add an account |
+
+## How it is built
+
+| Part | File | Role |
+| :--- | :--- | :--- |
+| Service | `src/main.ts` → `service/main.js` | Local HTTP service on 127.0.0.1 that OpenChamber starts. Answers `GET /usage` and `/health`, only with OpenChamber's service token. |
+| Quota reader | `src/quota.ts` | Runs `agy -p "/quota"` per account and turns its groups into 5-hour and weekly windows |
+| Section | `src/status.ts`, `src/view.ts` → `status/main.js` | The Work Status frame; reads the session's model to dim the other accounts |
+
+It shares `src/accounts.ts` and the `agy` lookup with the plugin, so accounts and paths always match.
 
 ## Develop
 
@@ -30,3 +66,5 @@ bun x tsc --noEmit
 bun test test
 bun run build   # writes status/main.js and service/main.js, which are committed
 ```
+
+CI fails if the committed `service/main.js` or `status/main.js` differ from a fresh build.

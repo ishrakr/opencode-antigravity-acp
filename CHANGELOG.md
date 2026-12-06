@@ -1,0 +1,75 @@
+# Changelog
+
+Versions of the plugin (`package.json`). The OpenChamber quota extension has its own version, noted where it changed.
+
+## 0.6.2 (2026-12-01)
+
+- `agy`'s file reads are named plain `read`, so OpenChamber shows the folder of each file read. Other tools keep the `antigravity.` prefix.
+
+## 0.6.1 (2026-11-30)
+
+- Follow Antigravity Terms section 6: each account's login is kept in its own folder through `agy`'s own `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` setting, no longer through a placeholder `SSH_CONNECTION`.
+- One credential scrubber for the plugin, `agy-accounts` and the quota service; it also removes `ANTIGRAVITY_ACP_*` and OpenChamber's service token.
+- Quota extension 3.1.1: reuses the plugin's `agy` lookup and reads accounts one at a time.
+
+## 0.6.0 (2026-11-25)
+
+- `agy-accounts main off` / `on` stops or starts offering your normal `agy` login as **Antigravity (ACP)**. The quota section follows (extension 3.1.0).
+
+## 0.5.2 (2026-11-24)
+
+- Model lists saved by 0.4.0 under a shared key are ignored, so the main account no longer shows another account's models.
+
+## 0.5.1 (2026-11-24)
+
+- A session stays on the account that first replied in it. Moving a session between accounts (added in 0.5.0) was removed, because it amounts to account rotation.
+
+## 0.5.0 (2026-11-24)
+
+- Each account lists only the models Google allows it, read from its own `agy` and cached per account. Accounts with no list yet stay out of the picker.
+- Quota extension 3.0.0: removed the `/agy-quota` command.
+- CI builds the `agy-accounts` command and fails when committed bundles are stale.
+
+## 0.4.0 (2026-11-24)
+
+**Separate accounts.**
+
+- `agy-accounts` command: `add`, `login`, `logout`, `rename`, `remove`, `list`.
+- Each extra Google account has its own private folder and sign-in and appears as its own provider, **Antigravity (&lt;name&gt;)**.
+- Session IDs, delivered turns, cooldowns and attachments are kept per account.
+- A signed-out account replies with the command that signs it in.
+- Quota extension 2.3.0 lists every account.
+
+**Antigravity as the agent, like T3 Code** (breaking).
+
+- Explicit sign-in method (Google account, Enterprise, Gemini API key, Agent Platform) with no fallback; ambient Google credentials are ignored.
+- Only the latest message and its attachments are sent; sessions with another model's replies are refused. The Code Mode / MCP relay and cross-model handoff were removed.
+- A rewind or edit starts a fresh `agy` session with the kept conversation.
+- Attachments: images inline, text files embedded, PDFs linked from a per-session folder.
+- An unavailable model or effort ends the turn with an error; `agy`'s default effort is used when none is picked; legacy families are hidden.
+- **Allow always** appears only when `agy` offers it, with `agy`'s warning.
+- Quota extension: its own **Antigravity** section in Work Status instead of a Usage page card.
+
+## 0.3.0 (2026-11-23)
+
+- `agy`'s tools are shown with OpenCode's views: diffs for edits, output and exit code for commands.
+- `agy`'s native choice questions use OpenCode's question tool.
+- An exhausted quota (refusal stop reason) trips that model group's cooldown; `agy`'s mode changes keep the ACP pill in sync.
+- Cached tokens count towards input usage.
+- First version of the OpenChamber quota extension.
+
+## 0.2.2 (2026-11-23)
+
+- ACP robustness, usage reporting and faster model switching.
+
+## 0.2.1 (2026-11-23)
+
+- Stale language models are no longer reused after a plugin reload.
+
+## 0.2.0 (2026-11-21)
+
+- Context size from `usage_update`; tool names kept in results; sanitizer fixes.
+
+## 0.1.0 (2026-11-20)
+
+- First release.

@@ -1,0 +1,61 @@
+# Architecture
+
+A map of the source for contributors. The rules every change must keep are in [CONTRIBUTING.md](../CONTRIBUTING.md#non-negotiable-architecture--safety-rules).
+
+## Layout
+
+```text
+src/
+├── index.ts             Plugin entry: providers, hooks, RPC, event subscriptions
+├── session-bridge.ts    One OpenCode session ↔ one agy session; turns, streaming, cooldowns, attachments
+├── acp-client.ts        Spawns agy acp and speaks JSON-RPC over stdio; sign-in config; model catalog
+├── accounts.ts          Extra accounts: registry, folders, agy flags and environment
+├── account-ids.ts       Provider ID ↔ account ID (shared with the quota extension)
+├── history-sanitizer.ts What OpenCode's history may carry to agy and to other models; attachments
+├── rewind-guard.ts      Detects reverts and edits in OpenCode's history
+├── question-bridge.ts   agy questions and choice prompts → OpenCode's question tool
+├── tool-display.ts      agy tool calls → OpenCode-shaped tool parts (read, edit, shell, ...)
+├── rpc.ts               RPC contract between the plugin and the GUI
+├── gui.tsx              The ACP pill, popover and slash commands (gui-experimental)
+└── cli.ts               The agy-accounts command
+bin/agy-accounts.js      Built from src/cli.ts (committed)
+dist/gui-experimental.cjs Built from src/gui.tsx (committed)
+openchamber-quota/       Optional OpenChamber extension: quota in Work Status
+test/                    Bun tests: plugin, accounts, parity with T3 Code's behaviour
+```
+
+## How a turn flows
+
+1. **`index.ts`** registers one provider per account (`antigravity-acp`, `antigravity-acp-<id>`), each with its own `SessionBridgeManager`, and the AI SDK `sdk`/`language` hooks that return the bridge's language model.
+2. The **`context` hook** clears OpenCode's system prompt and tools (keeping only `question`) for Antigravity models, and runs the history sanitizer.
+3. The **`model.request` hook** passes the OpenCode session ID, request kind and selected variant as headers to the language model.
+4. **`SessionBridgeManager.doStream`** refuses non-interactive requests (compaction, title), checks cooldowns, checks that the session has no other provider's replies, and resolves the model and effort against the account's catalog.
+5. It reuses or starts an **`AcpProcess`** (`acp-client.ts`), then `session/new` or `session/resume`, sets the mode, model and thought level, and sends the latest user message with `session/prompt`.
+6. If **`rewind-guard.ts`** finds the history no longer matches what `agy` received, a fresh `agy` session gets the kept conversation once.
+7. `session/update` notifications stream back as text, reasoning and tool parts (`tool-display.ts`); permission requests go through OpenCode's permission service or, for questions, `question-bridge.ts`.
+8. Quota and permission errors trip the circuit breaker (per account, per model group) and end the turn.
+
+## State
+
+| Kept in | What |
+| :--- | :--- |
+| OpenCode plugin storage, per account scope | Antigravity session ID per OpenCode session, delivered turns, cooldowns, model catalog (`model-catalog:v2`) |
+| `accounts.json` | Extra accounts and the main on/off switch |
+| Account folders | `agy`'s own data, including its login (never read by the plugin) |
+| Attachment folders | PDF copies per session |
+
+The main account keeps the storage keys it had before accounts existed (`antigravity-acp:...`); extra accounts use `antigravity-acp:account:<id>:...`.
+
+## GUI
+
+`gui.tsx` uses OpenCode's experimental GUI API (`@opencode/plugin/gui`). It is built to `dist/gui-experimental.cjs`, which OpenCode loads directly, so the bundle is committed. It talks to the plugin only through the RPC methods in `rpc.ts`: `getState`, `setMode`, `resetSession`, `warmSession`, `reloadModels`.
+
+## Builds
+
+| Command | Output | When |
+| :--- | :--- | :--- |
+| `bun run build:gui` | `dist/gui-experimental.cjs` | `src/gui.tsx` or what it imports changed |
+| `bun run build:cli` | `bin/agy-accounts.js` | `src/cli.ts`, `src/accounts.ts` or what they import changed |
+| `bun run build` in `openchamber-quota/` | `service/main.js`, `status/main.js` | the extension's sources, or `src/accounts.ts` / `src/acp-client.ts`, changed |
+
+CI rebuilds all three and fails if the committed output differs.
