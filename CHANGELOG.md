@@ -6,10 +6,6 @@ Versions of the plugin (`package.json`). The OpenChamber quota extension has its
 
 - Fixed: OpenCode compacted Antigravity sessions after almost every turn, each time showing "Antigravity keeps and compacts its own conversation…". `agy` reports a turn's usage as the sum of all its model calls, so a turn with many tool steps looked larger than the whole context window. The plugin now reports `agy`'s actual context size to OpenCode, so OpenCode only compacts when the conversation really nears the limit.
 
-## 0.7.1 (2026-12-06)
-
-- Fixed: OpenCode ran its automatic compaction after almost every turn in long sessions, showing "Antigravity keeps and compacts its own conversation…" each time. `agy` reports a turn's usage summed over every model call in it, so a turn with many tool steps looked larger than the whole 1M context window. The plugin now reports `agy`'s own context size to OpenCode, so automatic compaction only starts when Antigravity's context is actually near full.
-
 ## 0.7.0 (2026-12-06)
 
 - `/compact` (or **Compact session**) now makes Antigravity compact its own conversation: the plugin runs `agy`'s `/compact` in the session's Antigravity conversation and shows its reply as the compaction summary. Before, OpenCode handled `/compact` itself and Antigravity's context was never compacted.
