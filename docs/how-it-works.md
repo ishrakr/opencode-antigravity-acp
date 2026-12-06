@@ -18,7 +18,7 @@ It never reads Antigravity's stored credentials, never calls Google's HTTP endpo
 - **Only your message is sent.** Each turn sends your latest message and its attachments. Antigravity keeps the conversation and resumes it with `session/resume`; earlier turns are never sent again.
 - **Rewinds start over.** After a revert, undo or edit in OpenCode, the next turn starts a new Antigravity session and gives it the conversation you kept, once.
 - **One provider per session.** A session with replies from another model or another account stays with it.
-- **OpenCode doesn't add work.** OpenCode's compaction, title and other background requests are not sent to `agy`. The only work the plugin starts on its own is reading each signed-in account's model list (at startup when the saved list is older than six hours, and on `/agy-reload`), through `agy`'s own `session/new`.
+- **OpenCode doesn't add work.** OpenCode's compaction, title and other background requests are not sent to `agy`. When you ask for a compaction (`/compact`), the plugin runs `agy`'s own `/compact` instead of OpenCode's summary request; an automatic compaction leaves `agy` alone. The only work the plugin starts on its own is reading each signed-in account's model list (at startup when the saved list is older than six hours, and on `/agy-reload`), through `agy`'s own `session/new`.
 
 ## Process lifecycle
 

@@ -198,6 +198,8 @@ interface BridgeSession {
   settlingPrompt?: Promise<void>
   /** Foreground reservations held by live doStream turns (excluded from idle LRU). */
   foregroundCount?: number
+  /** agy's reply text while it compacts its conversation for a /compact. */
+  compactOutput?: string[]
   lastContextUsed?: number
 }
 
@@ -254,6 +256,9 @@ const COOLDOWN_BUCKETS: readonly CooldownBucket[] = ["global", "claude-gpt", "ge
  * proc. If it hangs, the proc is torn down so the replacement starts clean.
  */
 const SETTLING_PROMPT_TIMEOUT_MS = 2000
+
+/** Upper bound for agy's own `/compact` of a long conversation. */
+const COMPACT_TIMEOUT_MS = 5 * 60_000
 
 /**
  * Maps a model ID to its upstream quota pool. Claude & GPT models share one
@@ -873,7 +878,7 @@ export class SessionBridgeManager {
       starting: Boolean(s?.startLock),
       acpSessionId: s?.acpSessionId ?? null,
       connected: Boolean(s?.proc && !s.proc.isClosed && s.acpSessionId),
-      busy: Boolean(s?.activeTurn),
+      busy: Boolean(s?.activeTurn || s?.compactOutput),
       modelCount: this.getModels().length,
       account: this.account.name,
       lastError: s?.lastError ?? null,
@@ -960,6 +965,92 @@ export class SessionBridgeManager {
     const s = this.sessions.get(sessionID)
     if (s && !s.activeTurn && !s.startLock) {
       this.sessions.delete(sessionID)
+    }
+  }
+
+  /**
+   * Runs agy's own `/compact` in the session's agy conversation, for a
+   * compaction the user asked for in OpenCode. Never starts a conversation
+   * that doesn't exist yet. Resolves with what to show as the summary.
+   */
+  async compactSession(sessionID: string, modelID?: string): Promise<{ readonly ok: boolean; readonly text: string }> {
+    const s = this.sessions.get(sessionID) ?? this.getOrCreateSession(sessionID)
+    if (s.activeTurn || s.compactOutput) {
+      return { ok: false, text: "Antigravity is busy in this session; run /compact again when it is idle." }
+    }
+    if (!s.acpSessionId && !(await this.runStorageGet(sessionID))) {
+      return { ok: false, text: "Antigravity has no conversation in this session yet, so there was nothing to compact." }
+    }
+    await this.loadPersistedCooldown()
+    const model = modelID ?? s.lastModelId ?? ""
+    const cooldown = this.cooldownForModel(model)
+    if (cooldown) {
+      const secs = Math.ceil((cooldown.until - Date.now()) / 1000)
+      return { ok: false, text: `Antigravity did not compact: cooldown active (${secs}s remaining) after an upstream API error.` }
+    }
+
+    let ensured: { proc: AcpProcess; acpSessionId: string; resumeLost: boolean }
+    try {
+      ensured = await this.ensureAcpSession(s)
+    } catch (err) {
+      const text = this.signInRequiredMessage(err) ?? (err instanceof Error ? err.message : String(err))
+      return { ok: false, text: `Antigravity did not compact: ${text}` }
+    }
+    if (ensured.resumeLost) {
+      return { ok: false, text: "Antigravity could not resume this session's conversation, so there was nothing to compact." }
+    }
+
+    const { proc, acpSessionId } = ensured
+    const output: string[] = []
+    s.compactOutput = output
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const pending = proc.prompt(acpSessionId, [{ type: "text", text: "/compact" }])
+      const tracked: Promise<void> = pending.then(
+        () => {
+          if (s.settlingPrompt === tracked) s.settlingPrompt = undefined
+        },
+        () => {
+          if (s.settlingPrompt === tracked) s.settlingPrompt = undefined
+        },
+      )
+      s.settlingPrompt = tracked
+      const result = await Promise.race([
+        pending,
+        new Promise<"timeout">((resolve) => {
+          timer = setTimeout(() => resolve("timeout"), COMPACT_TIMEOUT_MS)
+        }),
+      ])
+      const said = output.join("").trim()
+      if (result === "timeout") {
+        proc.notifyCancel(acpSessionId)
+        return { ok: false, text: "Antigravity did not finish compacting in time; it was cancelled." }
+      }
+      if (result?.stopReason === "refusal" || API_ERROR_ABORT_PATTERN.test(said)) {
+        const bucket = quotaBucketForModel(s.lastModelId ?? model)
+        const rec = this.tripCircuitBreaker(said || "quota exhausted (stop reason: refusal)", bucket)
+        s.lastError = rec.reason
+        return { ok: false, text: `Antigravity did not compact: ${said || "the model quota is exhausted"}` }
+      }
+      if (result?.stopReason === "cancelled") {
+        return { ok: false, text: "Antigravity's compaction was cancelled." }
+      }
+      s.lastError = null
+      s.lastContextUsed = undefined
+      return { ok: true, text: said ? `Antigravity compacted its conversation.\n\n${said}` : "Antigravity compacted its conversation." }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (API_ERROR_ABORT_PATTERN.test(message)) {
+        const rec = this.tripCircuitBreaker(
+          message,
+          isGlobalBreakerError(message) ? "global" : quotaBucketForModel(s.lastModelId ?? model),
+        )
+        s.lastError = rec.reason
+      }
+      return { ok: false, text: `Antigravity did not compact: ${message.split("\n")[0]}` }
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (s.compactOutput === output) s.compactOutput = undefined
     }
   }
 
@@ -1824,6 +1915,12 @@ export class SessionBridgeManager {
       if (typeof update.used === "number" && Number.isFinite(update.used) && update.used >= 0) {
         s.lastContextUsed = update.used
       }
+      return
+    }
+
+    if (s.compactOutput) {
+      const text = (update.content as any)?.text
+      if (kind === "agent_message_chunk" && typeof text === "string") s.compactOutput.push(text)
       return
     }
 

@@ -19,6 +19,7 @@ import {
   readTurnHistory,
   recordDelivery,
 } from "../src/rewind-guard.js"
+import { CompactionRequests } from "../src/compaction.js"
 import {
   ANTIGRAVITY_WARNING_METADATA_KEY,
   REWIND_NOTICE,
@@ -411,5 +412,91 @@ describe("Allow for this thread", () => {
     ])
     expect(assert.save).toBeUndefined()
     expect(assert.metadata[ANTIGRAVITY_WARNING_METADATA_KEY]).toBeUndefined()
+  })
+})
+
+describe("compaction", () => {
+  test("a manual compaction runs agy's own /compact in the session's conversation", async () => {
+    const { ctx } = makeCtx()
+    const { bridge, procs } = makeBridge({
+      ctx,
+      onPrompt: (proc, _sid, blocks) => {
+        if (blocks[0]?.text === "/compact") {
+          proc.options.onUpdate?.("x", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Compacted 40k tokens." } })
+        }
+        return { stopReason: "end_turn" }
+      },
+    })
+    try {
+      await turn(bridge, "ses-c", [user("hello")])
+      const res = await bridge.compactSession("ses-c", "gemini-4-neon")
+      expect(res.ok).toBe(true)
+      expect(res.text).toContain("Compacted 40k tokens.")
+      expect(procs).toHaveLength(1)
+      expect(procs[0].prompts.map((p) => p.blocks[0].text)).toEqual(["hello", "/compact"])
+      expect(procs[0].prompts[1].sessionId).toBe(procs[0].prompts[0].sessionId)
+      // The next turn continues the same agy session, without a rewind notice.
+      const parts = await turn(bridge, "ses-c", [user("hello"), assistant("hi"), user("next")])
+      expect(textOf(parts)).not.toContain("rewound")
+      expect(procs[0].prompts[2].sessionId).toBe(procs[0].prompts[0].sessionId)
+    } finally {
+      await bridge.disposeAll()
+    }
+  })
+
+  test("a session without an agy conversation is not started for /compact", async () => {
+    const { ctx } = makeCtx()
+    const { bridge, procs } = makeBridge({ ctx })
+    try {
+      const res = await bridge.compactSession("ses-empty", "gemini-4-neon")
+      expect(res.ok).toBe(false)
+      expect(procs).toHaveLength(0)
+    } finally {
+      await bridge.disposeAll()
+    }
+  })
+
+  test("a quota reply during /compact trips the breaker instead of passing as success", async () => {
+    const { ctx } = makeCtx()
+    const { bridge } = makeBridge({
+      ctx,
+      onPrompt: (proc, _sid, blocks) => {
+        if (blocks[0]?.text === "/compact") {
+          proc.options.onUpdate?.("x", {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "⚠ Individual quota reached. Resets in 2h." },
+          })
+        }
+        return { stopReason: "end_turn" }
+      },
+    })
+    try {
+      await turn(bridge, "ses-q", [user("hello")])
+      const res = await bridge.compactSession("ses-q", "gemini-4-neon")
+      expect(res.ok).toBe(false)
+      expect(bridge.getState("ses-q").cooldownUntil).not.toBeNull()
+    } finally {
+      await bridge.disposeAll()
+    }
+  })
+})
+
+describe("compaction requests", () => {
+  test("pairs the started event with the hook, in either order", async () => {
+    const reqs = new CompactionRequests()
+    reqs.note("a", "manual")
+    expect(await reqs.take("a")).toBe("manual")
+    const waiting = reqs.take("b")
+    reqs.note("b", "auto")
+    expect(await waiting).toBe("auto")
+    expect(await reqs.take("c", 20)).toBeUndefined()
+  })
+
+  test("an old event is not used for a later compaction", async () => {
+    let now = 0
+    const reqs = new CompactionRequests(() => now)
+    reqs.note("a", "manual")
+    now = 60_000
+    expect(await reqs.take("a", 20)).toBeUndefined()
   })
 })

@@ -59,9 +59,19 @@ When `agy` asks you something (its `ask_question` tool or a multiple-choice prom
 | :--- | :--- |
 | `/agy-reset` | Stops this session's `agy` and forgets its Antigravity conversation. The next message starts a fresh one. |
 | `/agy-reload` | Reads the current account's models and reasoning efforts from `agy` again and reloads the providers. |
-| `/compact` | Sent to `agy` as a normal message: Antigravity compacts its own conversation. |
+| `/compact` | Antigravity compacts its own conversation (see below). |
 
-OpenCode's own compaction does nothing for Antigravity sessions, because Antigravity manages its own context. OpenCode-generated titles are taken from your first message instead of costing an `agy` turn.
+OpenCode-generated titles are taken from your first message instead of costing an `agy` turn.
+
+## Compaction
+
+Antigravity keeps the real conversation and compacts it itself when it gets full, so OpenCode's own compaction (which would summarize the history with the model) never runs for Antigravity sessions.
+
+- **`/compact`**, or **Compact session** in the command palette, runs Antigravity's own `/compact` in this session's Antigravity conversation. Its reply appears as the compaction summary in OpenCode. It uses a little of your quota, like any request. A session with no Antigravity conversation yet has nothing to compact and starts nothing.
+- **Automatic compaction**, when OpenCode decides the session is getting long, does not touch Antigravity: the plugin never prompts `agy` on its own. OpenCode records a short note instead of a summary.
+- Either way the Antigravity session continues afterwards; it is not treated as a rewind.
+
+If `/compact` hits a quota error, the model group pauses like any other quota error, and the summary says why it didn't compact.
 
 ## What appears in the chat
 

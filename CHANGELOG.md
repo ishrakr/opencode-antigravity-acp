@@ -2,6 +2,12 @@
 
 Versions of the plugin (`package.json`). The OpenChamber quota extension has its own version, noted where it changed.
 
+## 0.7.0 (2026-12-06)
+
+- `/compact` (or **Compact session**) now makes Antigravity compact its own conversation: the plugin runs `agy`'s `/compact` in the session's Antigravity conversation and shows its reply as the compaction summary. Before, OpenCode handled `/compact` itself and Antigravity's context was never compacted.
+- Automatic compactions still never reach `agy`; their placeholder now says to run `/compact`.
+- A quota error during `/compact` pauses the model group like any other turn.
+
 ## 0.6.3 (2026-12-06)
 
 - Fixed: compacting a session in OpenCode 2.4 was taken for a rewind, so the next message started a new Antigravity session with "Messages in this session were rewound or edited". OpenCode 2.4 sends a compaction as a `<conversation-checkpoint>` message, which the rewind check didn't recognise. Compactions no longer reset the Antigravity session; reverts and edits still do.

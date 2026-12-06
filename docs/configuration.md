@@ -74,5 +74,6 @@ OpenCode's plugin storage holds, per account: each session's Antigravity session
 | Idle pre-started `agy` processes | at most 2 |
 | Text file attachment | 1 MiB each |
 | Attachments per message | 50 MiB |
+| Time allowed for Antigravity's `/compact` | 5 minutes |
 | Context window reported to OpenCode | 1,048,576 tokens |
 | Output limit reported to OpenCode | 65,536 tokens |

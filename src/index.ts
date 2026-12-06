@@ -9,6 +9,7 @@ import {
   prepareAccountHome,
   readAccounts,
 } from "./accounts.js"
+import { AUTO_COMPACTION_SUMMARY, CompactionRequests } from "./compaction.js"
 import { sanitizeForAcpModel, sanitizeForNonAcpModel } from "./history-sanitizer.js"
 import { AcpRpc } from "./rpc.js"
 import { ANTIGRAVITY_WARNING_METADATA_KEY, SessionBridgeManager } from "./session-bridge.js"
@@ -107,6 +108,7 @@ export default Plugin.define({
       const bridgeForRpc = (providerID: unknown): SessionBridgeManager =>
         providerID === undefined ? bridge : (bridgeFor(providerID) ?? bridge)
       const accountNames = new Map(readAccounts().map((a) => [accountProviderID(a.id), a.name]))
+      const compactions = new CompactionRequests()
 
       yield* Effect.addFinalizer(() =>
         Effect.promise(() => Promise.all([...bridges.values()].map((b) => b.disposeAll()))),
@@ -192,16 +194,23 @@ export default Plugin.define({
           { providerID: providerID as any },
         )
 
-        // Antigravity manages its own context. OpenCode's compaction would
-        // otherwise send a summarization prompt to agy as a user turn.
+        // Antigravity manages its own context. OpenCode's own compaction
+        // would send a summarization prompt to agy as a user turn, so it is
+        // never run. A compaction the user asked for (/compact) runs agy's
+        // own /compact in the session's agy conversation instead; one
+        // OpenCode starts on its own leaves agy alone.
         yield* ctx.session.hook(
           "compaction",
           (input) =>
-            Effect.sync(() => {
+            Effect.promise(async () => {
               if (input.result) return
-              input.result = {
-                summary: "Antigravity keeps its own conversation history; send /compact to compact it.",
+              const reason = await compactions.take(input.sessionID)
+              if (reason !== "manual") {
+                input.result = { summary: AUTO_COMPACTION_SUMMARY }
+                return
               }
+              const { text } = await b.compactSession(input.sessionID, String(input.model.id))
+              input.result = { summary: text }
             }),
           { providerID: providerID as any },
         )
@@ -274,6 +283,19 @@ export default Plugin.define({
           Effect.promise(() => b.refreshModelsInBackground()).pipe(Effect.catch(() => Effect.void)),
         )
       }
+
+      // Why a compaction runs: OpenCode says so only in this event.
+      yield* Effect.forkScoped(
+        ctx.event.subscribe({ types: ["session.compaction.started"] }).pipe(
+          Stream.runForEach((evt: any) =>
+            Effect.sync(() => {
+              const sid = evt?.data?.sessionID
+              if (typeof sid === "string" && sid) compactions.note(sid, evt.data.reason)
+            }),
+          ),
+          Effect.catch(() => Effect.void),
+        ),
+      )
 
       // Ensure Stop / Esc / failures / session deletion interrupt or dispose `agy acp` cleanly
       yield* Effect.forkScoped(

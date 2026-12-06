@@ -13,6 +13,7 @@ src/
 ├── account-ids.ts       Provider ID ↔ account ID (shared with the quota extension)
 ├── history-sanitizer.ts What OpenCode's history may carry to agy and to other models; attachments
 ├── rewind-guard.ts      Detects reverts and edits in OpenCode's history
+├── compaction.ts        Tells a /compact the user asked for from an automatic compaction
 ├── question-bridge.ts   agy questions and choice prompts → OpenCode's question tool
 ├── tool-display.ts      agy tool calls → OpenCode-shaped tool parts (read, edit, shell, ...)
 ├── rpc.ts               RPC contract between the plugin and the GUI
@@ -34,6 +35,10 @@ test/                    Bun tests: plugin, accounts, parity with T3 Code's beha
 6. If **`rewind-guard.ts`** finds the history no longer matches what `agy` received, a fresh `agy` session gets the kept conversation once.
 7. `session/update` notifications stream back as text, reasoning and tool parts (`tool-display.ts`); permission requests go through OpenCode's permission service or, for questions, `question-bridge.ts`.
 8. Quota and permission errors trip the circuit breaker (per account, per model group) and end the turn.
+
+### Compaction
+
+OpenCode's `compaction` hook doesn't say why it runs, but OpenCode publishes `session.compaction.started` with `reason: "manual" | "auto"` just before it. `index.ts` records these events in `CompactionRequests` (`compaction.ts`); the hook takes the reason, waiting briefly for the event. A manual compaction calls `SessionBridgeManager.compactSession`, which sends `agy`'s own `/compact` to the session's existing `agy` conversation and returns its reply as the summary. Anything else gets a fixed summary and never reaches `agy`. The rewind guard fingerprints the `<conversation-checkpoint>` message OpenCode writes, so the next turn doesn't take the compaction for a rewind.
 
 ## State
 
