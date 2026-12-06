@@ -91,7 +91,7 @@ If `/compact` hits a quota error, the model group pauses like any other quota er
 
 Other tools keep their own name as `antigravity.<name>`. Reads are named plain `read` because OpenChamber shows a read's folder only for that exact name; OpenCode never runs these tools itself.
 
-Token and context usage come from `agy`'s own usage reports.
+Token and context usage come from `agy`'s own usage reports. The input count OpenCode shows is `agy`'s current context size, not the turn's total: `agy` adds up every model call of a turn, which in a long turn exceeds the whole context window.
 
 ## Attachments
 
