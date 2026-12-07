@@ -2,6 +2,10 @@
 
 Versions of the plugin (`package.json`). The OpenChamber quota extension has its own version, noted where it changed.
 
+## 0.7.2 (2026-12-07)
+
+- Fixed: a session that switched from Antigravity to another model stopped with "OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now" (or the Anthropic Messages version) as soon as OpenCode compacted it. Antigravity's own tool calls were turned into text only for normal turns, not for compaction, generate and title requests. They now are for all of them.
+
 ## 0.7.1 (2026-12-06)
 
 - Fixed: OpenCode compacted Antigravity sessions after almost every turn, each time showing "Antigravity keeps and compacts its own conversation…". `agy` reports a turn's usage as the sum of all its model calls, so a turn with many tool steps looked larger than the whole context window. The plugin now reports `agy`'s actual context size to OpenCode, so OpenCode only compacts when the conversation really nears the limit.

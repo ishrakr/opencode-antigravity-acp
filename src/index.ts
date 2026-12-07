@@ -237,6 +237,17 @@ export default Plugin.define({
         }),
       )
 
+      // Compaction, generate and title requests are built without the
+      // "context" hook, so other providers would get raw Antigravity tool
+      // parts there and reject the whole request.
+      const sanitizeAuxiliary = (input: { model: { providerID: unknown }; messages: unknown[] }) =>
+        Effect.sync(() => {
+          if (!bridgeFor(input.model.providerID)) sanitizeForNonAcpModel(input.messages as any[])
+        })
+      yield* ctx.session.hook("compaction", sanitizeAuxiliary)
+      yield* ctx.session.hook("generate", sanitizeAuxiliary)
+      yield* ctx.session.hook("title", sanitizeAuxiliary)
+
       // Show agy's warning on an approval that offers "Allow always".
       yield* ctx.permission.hook("evaluate", (event) =>
         Effect.sync(() => {
